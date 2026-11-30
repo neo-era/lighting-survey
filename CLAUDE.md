@@ -1145,6 +1145,10 @@ Nút "Chọn trên bản đồ" trong form marker: `setMarkerToPickOnMap()` hi�
 ### Cập nhật từ Excel — báo lỗi từng dòng (v216)
 `_confirmEditExcelUpdate` (data-tools.js) gọi `syncRowToGAS(row,{silent:true})`; lý do lỗi lấy ở `syncRowToGAS.lastError` (forbidden / phiên hết hạn / lỗi GAS) → gom theo lý do, báo + alert; 3 dòng liền cùng lỗi thì dừng. Vẽ lại marker tìm theo **ID** (tên trụ trùng giữa các tủ). `_excelLocaleMangled`: số thập phân bị Excel vùng VN đổi thành "14.245.954.…" → giữ giá trị gốc, không tính là thay đổi. Test `tests/edit-excel-errors.test.mjs`.
 
+### Auto MST — trụ sát tim đường không tính băng đường (v217)
+`_mstRoadCrossCounter` (src/core/mst.js): bỏ qua điểm cắt nếu 1 trong 2 trụ cách đoạn tim < `SIDE_MIN` = 3 m (không rõ ở bên nào).
+Lỗi thật Tân Khai: trụ cách đều 30 m nằm sát tim OSM lệch xen kẽ ±1 m → bật "Tránh băng qua đường" thì cáp nhảy cóc 60 m. Test `tests/mst-road-onaxis.test.mjs`.
+
 ### Reverse geocoding không đồng bộ
 ```javascript
 // _pendingGeocodePromise — tránh race condition khi drag marker liên tục

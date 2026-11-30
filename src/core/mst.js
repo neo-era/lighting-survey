@@ -140,6 +140,14 @@
             return best;
         };
         const EPS_END = 0.3;   // m — điểm cắt cách đầu mút cáp < 0.3 m coi như chạm (không tính)
+        // v217 — trụ cách tim < SIDE_MIN thì không xác định được ở bên nào (sai số GPS + tim OSM vài mét) → không tính
+        // băng đường. Thiếu quy tắc này, trụ đi sát tim lệch xen kẽ ±1 m bị phạt → cáp nhảy cóc 60 m (ca Tân Khai).
+        const SIDE_MIN = 3;
+        const segDist = (Q, s) => {
+            const ex = s.B.x - s.A.x, ey = s.B.y - s.A.y, l2 = ex * ex + ey * ey;
+            const t = l2 > 0 ? Math.max(0, Math.min(1, ((Q.x - s.A.x) * ex + (Q.y - s.A.y) * ey) / l2)) : 0;
+            return Math.hypot(Q.x - (s.A.x + t * ex), Q.y - (s.A.y + t * ey));
+        };
         return (a, b) => {
             const keys = new Set([routeOf(a), routeOf(b)].filter(k => k != null));
             if (!keys.size) return 0;
@@ -158,6 +166,7 @@
                 const u = ((s.A.x - C.x) * dy - (s.A.y - C.y) * dx) / den;   // vị trí trên đoạn tim
                 if (u < -1e-9 || u > 1 + 1e-9) continue;
                 if (t * len <= EPS_END || (1 - t) * len <= EPS_END) continue;
+                if (segDist(C, s) < SIDE_MIN || segDist(D, s) < SIDE_MIN) continue;
                 hits.push(t * len);
             }
             hits.sort((x, y) => x - y);
