@@ -63,3 +63,8 @@ https://neo-era.github.io/lighting-survey/?view=Quan5&m=Q5_012&t=Tr%E1%BB%A5%20S
 - Quét bằng Zalo / camera Android: hiện toàn bộ thông tin (không cần mạng), bấm link mở app tới trụ. Camera iPhone: hiện chữ, sao chép link.
 - Dung lượng: ca thật ~580 byte UTF-8 → QR phiên bản ~19 (93 ô). Ảnh màn hình 240 px; nhãn in 46 mm. Tràn → mức L → chỉ link (`_mqQrTryLevels`).
 - Kiểm chứng: tạo QR bằng qrcodejs thật + giải bằng jsQR → khớp từng ký tự (kể cả tiếng Việt có dấu).
+
+## v219 — Sửa QR chỉ còn link + rút gọn theo bậc
+- Nguyên nhân: `qrcode.min.js` (CDN) đếm sai độ dài UTF-8 → chữ tiếng Việt có dấu luôn tràn dung lượng; bản `qrcode.js` gốc thì đúng. Đã đưa bản gốc vào `lib/qrcode.js`, nạp trước CDN (chạy được offline).
+- Nội dung QR rút theo bậc: đầy đủ → gọn → tối thiểu, bản nào cũng kèm link ở dòng cuối; chỉ khi cả 3 bậc đều không vừa mới còn link.
+- Kiểm chứng: tạo QR bằng `lib/qrcode.js` → vẽ ma trận → giải mã bằng jsQR → khớp đúng từng byte cho cả 3 bậc, mức M và L.

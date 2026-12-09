@@ -1151,6 +1151,7 @@ Lỗi thật Tân Khai: trụ cách đều 30 m nằm sát tim OSM lệch xen k�
 
 ### Mã QR trụ = thông tin đầy đủ + link (v218)
 `_mqQrText(row, link, {typeLabel,stateLabel})` (marker-qr.js, `@@MARKERQR`): QR chứa chữ nhiều dòng (tên, ID, loại, tủ, đèn, pha, PE, địa chỉ, toạ độ, VN2000, cáp, trạng thái, ghi chú) + **link ở dòng cuối** (`?view=&m=`, bỏ t/k/p). Không đưa Người KS, link ảnh. `_mqQrTryLevels`: mức M → L → chỉ link (qrcodejs tràn dung lượng ném lỗi). Quét Zalo/Android thấy hết chữ không cần mạng. Nhãn in 46 mm (QR ~phiên bản 19).
+**v219**: ⚠ `qrcode.min.js` trên cdnjs/jsdelivr tính sai độ dài UTF-8 → mọi chữ có dấu "code length overflow" (v218 luôn rơi về chỉ link). `_loadShareQrLib` nạp **`lib/qrcode.js`** (bản gốc chưa nén, MIT, pre-cache SW) trước, CDN chỉ dự phòng — đừng đổi lại sang `.min.js`. Không vừa thì rút dần: `_mqQrTexts` = [đầy đủ, gọn (tên/ID/loại/tủ/đèn/địa chỉ/toạ độ/trạng thái), tối thiểu (tên/tủ/đèn)], mỗi bản thử M→L, cuối cùng mới chỉ link (`_mqQrTryLevels` trả `text|short|link`). Đã kiểm giải mã ngược bằng jsQR: bản đầy đủ ~600 byte = phiên bản 19 mức M.
 
 ### Reverse geocoding không đồng bộ
 ```javascript

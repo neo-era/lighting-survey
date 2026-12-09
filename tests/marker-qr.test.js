@@ -4,7 +4,7 @@ function load() {
     const src = require('../tools/app-source.cjs').appSource();
     const m = src.match(/\/\/ @@MARKERQR_START([\s\S]*?)\/\/ @@MARKERQR_END/);
     if (!m) throw new Error('Chưa có block @@MARKERQR_START/END');
-    return new Function(m[1] + '\nreturn { _mqShareLink, _mqCaption, _mqFilename, _mqParseMarker, _mqSummaryOpts, _mqQrText, _mqQrTryLevels };')();
+    return new Function(m[1] + '\nreturn { _mqShareLink, _mqCaption, _mqFilename, _mqParseMarker, _mqSummaryOpts, _mqQrText, _mqQrTexts, _mqQrTryLevels };')();
 }
 let pass = 0, fail = 0;
 const ok = (n, c) => { c ? pass++ : fail++; console.log((c ? '✓ ' : '✗ ') + n); };
@@ -88,6 +88,22 @@ calls = []; ok('M được → dùng text', H._mqQrTryLevels(mk([]), 'T', LINK) 
 calls = []; ok('M lỗi → thử L', H._mqQrTryLevels(mk(['M']), 'T', LINK) === 'text' && calls.join() === 'M:text,L:text');
 calls = []; ok('M,L lỗi → chỉ link', H._mqQrTryLevels(mk(['M', 'L']), 'T', LINK) === 'link' && calls[2] === 'M:link');
 calls = []; ok('tất cả lỗi → null', H._mqQrTryLevels(mk(['M', 'L', 'Mlink']), 'T', LINK) === null);
+
+// === v219: bản gọn / tối thiểu + thử lần lượt ===
+const OPT = { typeLabel: 'Trụ STK', stateLabel: 'Lắp mới LED (generic)' };
+const T = H._mqQrTexts(R, LINK, OPT);
+ok('3 bản nội dung, ngắn dần', T.length === 3 && T[0].length > T[1].length && T[1].length > T[2].length);
+ok('bản đầy đủ = _mqQrText mặc định', T[0] === q);
+ok('mọi bản đều có link dòng cuối', T.every(t => t.split('\n').pop() === LINK));
+ok('bản gọn giữ tên/ID/tủ/đèn/toạ độ/trạng thái', ['T1-CS05', 'TK_001', 'CS.T1', 'LED 100W', '11.5351047', 'Lắp mới LED'].every(x => T[1].includes(x)));
+ok('bản gọn bỏ VN2000/ghi chú/cáp', !T[1].includes('VN2000') && !T[1].includes('Ghi chú') && !T[1].includes('CXV'));
+ok('bản tối thiểu chỉ tên + tủ + đèn + link', T[2].split('\n').length === 4 && T[2].includes('CS.T1') && T[2].includes('LED 100W'));
+const few = H._mqQrTexts(['X1', 'T9', '', '', '', '', '1'], LINK, {});
+ok('trụ ít dữ liệu → bỏ bản trùng', few.length === new Set(few).size);
+calls = []; const mk2 = okIdx => (txt, lv) => { calls.push(lv); if (txt !== okIdx) throw new Error('overflow'); };
+ok('mảng: bản đầu vừa → text', H._mqQrTryLevels(mk2(T[0]), T, LINK) === 'text');
+calls = []; ok('mảng: bản đầy đủ tràn → bản gọn → short', H._mqQrTryLevels(mk2(T[1]), T, LINK) === 'short' && calls.join() === 'M,L,M');
+calls = []; ok('mảng: tất cả tràn → link', H._mqQrTryLevels(mk2(LINK), T, LINK) === 'link' && calls.length === 7);
 
 console.log(`\n=== ${pass} pass / ${fail} fail ===`);
 process.exit(fail ? 1 : 0);

@@ -45,41 +45,56 @@
         }
         // v218 — Nội dung QR = thông tin đầy đủ của marker (chữ, đọc được khi quét không cần mạng) + link ở dòng cuối.
         // Bỏ trường rỗng, Người KS (thông tin cá nhân) và link ảnh (dài). opts {typeLabel, stateLabel}.
+        // v219 — opts.tier: 'full' (mặc định) | 'gon' (bỏ trường phụ) | 'min' (tên + tủ + đèn). Luôn giữ link dòng cuối.
         function _mqQrText(row, link, opts) {
             row = row || []; opts = opts || {};
+            const tier = opts.tier || 'full', full = tier === 'full', gon = tier !== 'min';
             const v = i => String(row[i] == null ? '' : row[i]).replace(/\s+/g, ' ').trim();
             const num = i => v(i).replace(',', '.');
             const cut = (s, n) => s.length > n ? s.slice(0, n - 1) + '…' : s;
             const t = parseInt(v(6), 10), isCab = t === 5 || t === 6;
             const out = [(isCab ? 'TỦ ĐIỀU KHIỂN: ' : 'TRỤ: ') + (v(1) || '(không tên)')];
             const add = (lbl, val) => { if (val) out.push(lbl + ': ' + val); };
-            add('ID', v(0));
-            add('Loại', opts.typeLabel || '');
+            if (gon) add('ID', v(0));
+            if (gon) add('Loại', opts.typeLabel || '');
             add('Tủ ĐK', isCab ? '' : v(7));
-            add('Loại trụ', v(8) !== (opts.typeLabel || '') ? v(8) : '');
-            add('Loại cần', v(9));
-            add('Chiều cao', v(27) ? v(27) + ' m' : '');
+            if (full) add('Loại trụ', v(8) !== (opts.typeLabel || '') ? v(8) : '');
+            if (full) add('Loại cần', v(9));
+            if (full) add('Chiều cao', v(27) ? v(27) + ' m' : '');
             const den = [v(10), v(11)].filter(Boolean).join(' ');
             add('Đèn', den ? den + (v(21) && v(21) !== '1' ? ' x ' + v(21) + ' bóng' : '') : (v(21) ? v(21) + ' bóng' : ''));
-            add('Pha', v(26));
-            add('Mã PE', v(16));
-            add('Địa chỉ', [isCab ? [v(30), v(17)].filter(Boolean).join(' ') : v(17), v(18)].filter(Boolean).join(', '));
-            if (num(2) && num(3)) out.push('Toạ độ: ' + num(2) + ', ' + num(3));
-            if (v(19) && v(20)) out.push('VN2000: X ' + v(19) + ' / Y ' + v(20));
-            if (v(14)) {
+            if (full) add('Pha', v(26));
+            if (full) add('Mã PE', v(16));
+            if (gon) add('Địa chỉ', cut([isCab ? [v(30), v(17)].filter(Boolean).join(' ') : v(17), v(18)].filter(Boolean).join(', '), full ? 200 : 60));
+            if (gon && num(2) && num(3)) out.push('Toạ độ: ' + num(2) + ', ' + num(3));
+            if (full && v(19) && v(20)) out.push('VN2000: X ' + v(19) + ' / Y ' + v(20));
+            if (full && v(14)) {
                 const cap = v(22) === 'ngam' ? 'ngầm' : v(22) === 'noi' ? 'nổi' : '';
                 out.push('Cáp từ: ' + v(14) + (v(15) ? ' (' + v(15) + ' m)' : '') + (cap ? ', ' + cap : ''));
             }
-            add('Cáp', cut(v(28), 60));
-            add('Trạng thái', opts.stateLabel || v(29));
-            add('Ghi chú', cut(v(4), 120));
+            if (full) add('Cáp', cut(v(28), 60));
+            if (gon) add('Trạng thái', opts.stateLabel || v(29));
+            if (full) add('Ghi chú', cut(v(4), 120));
             if (link) out.push(link);
             return out.join('\n');
         }
-        // Tạo QR: thử mức M → L (chữa lỗi thấp hơn, chứa được nhiều hơn) → chỉ link. make(text, level) ném lỗi khi tràn.
-        // Trả 'text' | 'link' | null.
-        function _mqQrTryLevels(make, text, link) {
-            for (const lv of ['M', 'L']) { try { make(text, lv); return 'text'; } catch (e) {} }
+        // Các bản nội dung QR từ đầy đủ → gọn → tối thiểu (bỏ bản trùng). Dùng cho _mqQrTryLevels.
+        function _mqQrTexts(row, link, opts) {
+            opts = opts || {};
+            const out = [];
+            for (const tier of ['full', 'gon', 'min']) {
+                const t = _mqQrText(row, link, Object.assign({}, opts, { tier }));
+                if (out.indexOf(t) < 0) out.push(t);
+            }
+            return out;
+        }
+        // Tạo QR: mỗi bản (đầy đủ → gọn → tối thiểu) thử mức M → L; hết chỗ → chỉ link. make(text, level) ném lỗi khi tràn.
+        // texts: chuỗi hoặc mảng. Trả 'text' (bản đầu) | 'short' (bản rút gọn) | 'link' | null.
+        function _mqQrTryLevels(make, texts, link) {
+            const list = Array.isArray(texts) ? texts : [texts];
+            for (let i = 0; i < list.length; i++) {
+                for (const lv of ['M', 'L']) { try { make(list[i], lv); return i === 0 ? 'text' : 'short'; } catch (e) {} }
+            }
             try { make(link, 'M'); return 'link'; } catch (e) {}
             return null;
         }
@@ -112,8 +127,8 @@
             }
             return { typeLabel, stateLabel };
         }
-        function _mqTextFor(row, link) { return _mqQrText(row, link, _mqLabels(row)); }
-        // Vẽ QR vào box: chữ đầy đủ + link; tràn dung lượng → mức L → chỉ link. Trả 'text' | 'link' | null.
+        function _mqTextFor(row, link) { return _mqQrTexts(row, link, _mqLabels(row)); }
+        // Vẽ QR vào box: chữ đầy đủ → gọn → tối thiểu (luôn kèm link); không vừa → chỉ link. Trả 'text' | 'short' | 'link' | null.
         function _mqDrawQr(box, text, link, size) {
             return _mqQrTryLevels((txt, lv) => {
                 box.innerHTML = '';
@@ -225,7 +240,7 @@
                 if (typeof QRCode === 'undefined') throw new Error('no QRCode');
                 const used = _mqDrawQr(box, text, link, 260);
                 if (!used) throw new Error('overflow');
-                if (used === 'link') _mqToast('Thông tin quá dài — QR chỉ chứa link.');
+                if (used === 'link') _mqToast('Không tạo được QR có chữ — QR chỉ chứa link.');
             } catch (e) {
                 box.textContent = 'Không tạo được QR — cần mạng lần đầu để tải thư viện.';
             }

@@ -3527,7 +3527,10 @@
         function _loadShareQrLib() {
             if (typeof QRCode !== 'undefined') return Promise.resolve();
             if (_shareQrLibPromise) return _shareQrLibPromise;
+            // v219 — bản local (lib/qrcode.js, bản gốc chưa nén) đứng đầu: bản qrcode.min.js trên CDN tính sai độ dài
+            // UTF-8 → chữ có dấu tiếng Việt luôn "code length overflow" (QR trụ chỉ còn link). Local còn chạy offline qua SW.
             const cdns = [
+                'lib/qrcode.js',
                 'https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js',
                 'https://cdn.jsdelivr.net/gh/davidshimjs/qrcodejs/qrcode.min.js'
             ];

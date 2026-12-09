@@ -1,4 +1,4 @@
-const CACHE = 'lighting-survey-v218';
+const CACHE = 'lighting-survey-v219';
 
 // Assets tĩnh pre-cache khi install (icon + ảnh mẫu + CAD blocks + title templates T21 + core modules)
 const STATIC_ASSETS = [
@@ -7,6 +7,7 @@ const STATIC_ASSETS = [
   'images/blank.png','images/icon-192.png','images/icon-512.png',
   // Sprint 2 Modularize — 6 core modules extracted từ index.html
   'src/styles/app.css',
+  'lib/qrcode.js',
   'src/core/text.js',
   'src/core/utils.js',
   'src/core/parent-ref.js',
