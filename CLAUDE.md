@@ -1149,6 +1149,9 @@ Nút "Chọn trên bản đồ" trong form marker: `setMarkerToPickOnMap()` hi�
 `_mstRoadCrossCounter` (src/core/mst.js): bỏ qua điểm cắt nếu 1 trong 2 trụ cách đoạn tim < `SIDE_MIN` = 3 m (không rõ ở bên nào).
 Lỗi thật Tân Khai: trụ cách đều 30 m nằm sát tim OSM lệch xen kẽ ±1 m → bật "Tránh băng qua đường" thì cáp nhảy cóc 60 m. Test `tests/mst-road-onaxis.test.mjs`.
 
+### Mã QR trụ = thông tin đầy đủ + link (v218)
+`_mqQrText(row, link, {typeLabel,stateLabel})` (marker-qr.js, `@@MARKERQR`): QR chứa chữ nhiều dòng (tên, ID, loại, tủ, đèn, pha, PE, địa chỉ, toạ độ, VN2000, cáp, trạng thái, ghi chú) + **link ở dòng cuối** (`?view=&m=`, bỏ t/k/p). Không đưa Người KS, link ảnh. `_mqQrTryLevels`: mức M → L → chỉ link (qrcodejs tràn dung lượng ném lỗi). Quét Zalo/Android thấy hết chữ không cần mạng. Nhãn in 46 mm (QR ~phiên bản 19).
+
 ### Reverse geocoding không đồng bộ
 ```javascript
 // _pendingGeocodePromise — tránh race condition khi drag marker liên tục

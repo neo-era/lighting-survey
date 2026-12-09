@@ -57,3 +57,9 @@ https://neo-era.github.io/lighting-survey/?view=Quan5&m=Q5_012&t=Tr%E1%BB%A5%20S
 - Unit: build link/caption/filename/parse (thường + biên).
 - Headless mobile: modal QR dọc+ngang, sáng+tối; batch (nếu chọn).
 - Round-trip: parse link `&m=` → focus đúng marker (mô phỏng).
+
+## v218 — QR chứa đầy đủ nội dung + link (anh Lâm chốt "chữ đầy đủ + link cuối")
+- Nội dung QR = văn bản nhiều dòng (`_mqQrText`) + link `?view=<sheet>&m=<id>` ở dòng cuối; bỏ trường rỗng, Người KS, link ảnh; ghi chú cắt 120 ký tự.
+- Quét bằng Zalo / camera Android: hiện toàn bộ thông tin (không cần mạng), bấm link mở app tới trụ. Camera iPhone: hiện chữ, sao chép link.
+- Dung lượng: ca thật ~580 byte UTF-8 → QR phiên bản ~19 (93 ô). Ảnh màn hình 240 px; nhãn in 46 mm. Tràn → mức L → chỉ link (`_mqQrTryLevels`).
+- Kiểm chứng: tạo QR bằng qrcodejs thật + giải bằng jsQR → khớp từng ký tự (kể cả tiếng Việt có dấu).

@@ -43,6 +43,46 @@
             row = row || [];
             return { t: String(row[1] || '').trim(), k: String(row[10] || '').trim(), p: String(row[11] || '').trim() };
         }
+        // v218 — Nội dung QR = thông tin đầy đủ của marker (chữ, đọc được khi quét không cần mạng) + link ở dòng cuối.
+        // Bỏ trường rỗng, Người KS (thông tin cá nhân) và link ảnh (dài). opts {typeLabel, stateLabel}.
+        function _mqQrText(row, link, opts) {
+            row = row || []; opts = opts || {};
+            const v = i => String(row[i] == null ? '' : row[i]).replace(/\s+/g, ' ').trim();
+            const num = i => v(i).replace(',', '.');
+            const cut = (s, n) => s.length > n ? s.slice(0, n - 1) + '…' : s;
+            const t = parseInt(v(6), 10), isCab = t === 5 || t === 6;
+            const out = [(isCab ? 'TỦ ĐIỀU KHIỂN: ' : 'TRỤ: ') + (v(1) || '(không tên)')];
+            const add = (lbl, val) => { if (val) out.push(lbl + ': ' + val); };
+            add('ID', v(0));
+            add('Loại', opts.typeLabel || '');
+            add('Tủ ĐK', isCab ? '' : v(7));
+            add('Loại trụ', v(8) !== (opts.typeLabel || '') ? v(8) : '');
+            add('Loại cần', v(9));
+            add('Chiều cao', v(27) ? v(27) + ' m' : '');
+            const den = [v(10), v(11)].filter(Boolean).join(' ');
+            add('Đèn', den ? den + (v(21) && v(21) !== '1' ? ' x ' + v(21) + ' bóng' : '') : (v(21) ? v(21) + ' bóng' : ''));
+            add('Pha', v(26));
+            add('Mã PE', v(16));
+            add('Địa chỉ', [isCab ? [v(30), v(17)].filter(Boolean).join(' ') : v(17), v(18)].filter(Boolean).join(', '));
+            if (num(2) && num(3)) out.push('Toạ độ: ' + num(2) + ', ' + num(3));
+            if (v(19) && v(20)) out.push('VN2000: X ' + v(19) + ' / Y ' + v(20));
+            if (v(14)) {
+                const cap = v(22) === 'ngam' ? 'ngầm' : v(22) === 'noi' ? 'nổi' : '';
+                out.push('Cáp từ: ' + v(14) + (v(15) ? ' (' + v(15) + ' m)' : '') + (cap ? ', ' + cap : ''));
+            }
+            add('Cáp', cut(v(28), 60));
+            add('Trạng thái', opts.stateLabel || v(29));
+            add('Ghi chú', cut(v(4), 120));
+            if (link) out.push(link);
+            return out.join('\n');
+        }
+        // Tạo QR: thử mức M → L (chữa lỗi thấp hơn, chứa được nhiều hơn) → chỉ link. make(text, level) ném lỗi khi tràn.
+        // Trả 'text' | 'link' | null.
+        function _mqQrTryLevels(make, text, link) {
+            for (const lv of ['M', 'L']) { try { make(text, lv); return 'text'; } catch (e) {} }
+            try { make(link, 'M'); return 'link'; } catch (e) {}
+            return null;
+        }
         // @@MARKERQR_END
 
         // ─────────────────────────────────────────────────────────────
@@ -56,6 +96,30 @@
         }
         function _mqEsc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
         function _mqSheet() { return (typeof currentSheet !== 'undefined' && currentSheet) ? currentSheet : 'DanhSachTru'; }
+        // Link ngắn (view + m) — thông tin đã nằm trong phần chữ của QR.
+        function _mqLinkFor(row) {
+            const id = String(row[0] || '').trim() || String(row[1] || '').trim();
+            return _mqShareLink(location.origin, location.pathname, _mqSheet(), id, {});
+        }
+        function _mqLabels(row) {
+            const t = parseInt(row[6], 10);
+            const typeLabel = (typeof TYPE_CONFIG !== 'undefined' && TYPE_CONFIG[t]) ? TYPE_CONFIG[t].label : '';
+            let stateLabel = '';
+            const st = String(row[29] || '').trim();
+            if (st) {
+                const o = Array.from(document.querySelectorAll('#markerTrangThaiSelect option') || []).find(x => x.value === st);
+                stateLabel = o ? o.textContent.trim() : st;
+            }
+            return { typeLabel, stateLabel };
+        }
+        function _mqTextFor(row, link) { return _mqQrText(row, link, _mqLabels(row)); }
+        // Vẽ QR vào box: chữ đầy đủ + link; tràn dung lượng → mức L → chỉ link. Trả 'text' | 'link' | null.
+        function _mqDrawQr(box, text, link, size) {
+            return _mqQrTryLevels((txt, lv) => {
+                box.innerHTML = '';
+                new QRCode(box, { text: txt, width: size, height: size, correctLevel: QRCode.CorrectLevel[lv] });
+            }, text, link);
+        }
 
         function _mqInjectUI() {
             if (document.getElementById('mqModal')) return;
@@ -74,13 +138,13 @@
                 #mqCard{max-width:600px}
                 #mqBody{display:flex;gap:16px;align-items:center}
                 #mqRight{flex:1;min-width:0}
-                #mqQr{width:160px;height:160px}
-                #mqQr img,#mqQr canvas{width:148px!important;height:148px!important}
+                #mqCard #mqQr{width:212px;height:212px}
+                #mqCard #mqQr img,#mqCard #mqQr canvas{width:196px!important;height:196px!important}
                 #mqCard .cap{margin:0 0 10px;text-align:left}
               }
-              #mqQr{width:200px;height:200px;margin:0 auto;background:#fff;border-radius:10px;padding:8px;
+              #mqQr{width:256px;max-width:100%;height:256px;margin:0 auto;background:#fff;border-radius:10px;padding:8px;
                 display:flex;align-items:center;justify-content:center;font-size:12px;color:#64748b}
-              #mqQr img,#mqQr canvas{width:184px!important;height:184px!important;display:block}
+              #mqQr img,#mqQr canvas{width:240px!important;height:240px!important;max-width:100%;display:block}
               #mqCard .cap{text-align:center;margin:12px 0}
               #mqCard .cap .nm{font-weight:700;font-size:14px}
               #mqCard .cap .sub{color:var(--muted,#64748b);font-size:12.5px;margin-top:1px}
@@ -131,10 +195,9 @@
             const row = (typeof _currentPopupRow !== 'undefined') ? _currentPopupRow : null;
             if (!row) { _mqToast('Chưa chọn trụ/tủ.', true); return; }
             _mqInjectUI();
-            const id = String(row[0] || '').trim() || String(row[1] || '').trim();
-            const link = _mqShareLink(location.origin, location.pathname, _mqSheet(), id, _mqSummaryOpts(row));
+            const link = _mqLinkFor(row);
             const cap = _mqCaption(row);
-            _mqCurrent = { row, link, cap };
+            _mqCurrent = { row, link, cap, text: _mqTextFor(row, link) };
             document.getElementById('mqName').textContent = cap.name;
             document.getElementById('mqSub').textContent = cap.sub;
             document.getElementById('mqId').textContent = cap.id ? ('ID: ' + cap.id) : '';
@@ -149,19 +212,20 @@
                 } else batch.style.display = 'none';
             } else batch.style.display = 'none';
             document.getElementById('mqModal').style.display = 'flex';
-            _mqRenderQr(link);
+            _mqRenderQr(_mqCurrent.text, link);
         }
         window._mqOpen = _mqOpen;
 
-        async function _mqRenderQr(link) {
+        async function _mqRenderQr(text, link) {
             const box = document.getElementById('mqQr');
             if (!box) return;
             box.textContent = 'Đang tạo QR…';
             try {
                 if (typeof _loadShareQrLib === 'function') await _loadShareQrLib();
                 if (typeof QRCode === 'undefined') throw new Error('no QRCode');
-                box.innerHTML = '';
-                new QRCode(box, { text: link, width: 220, height: 220, correctLevel: QRCode.CorrectLevel.M });
+                const used = _mqDrawQr(box, text, link, 260);
+                if (!used) throw new Error('overflow');
+                if (used === 'link') _mqToast('Thông tin quá dài — QR chỉ chứa link.');
             } catch (e) {
                 box.textContent = 'Không tạo được QR — cần mạng lần đầu để tải thư viện.';
             }
@@ -198,8 +262,8 @@
         function _mqPrintHtml(innerLabels) {
             const css = '@page{margin:10mm} body{font-family:system-ui,sans-serif;margin:0} ' +
                 '.grid{display:flex;flex-wrap:wrap;gap:7mm;padding:6mm;justify-content:flex-start} ' +
-                '.qlab{width:46mm;text-align:center;border:1px dashed #94a3b8;border-radius:6px;padding:4mm 3mm;box-sizing:border-box;break-inside:avoid;page-break-inside:avoid} ' +
-                '.qlab img{width:36mm;height:36mm;image-rendering:pixelated} ' +
+                '.qlab{width:54mm;text-align:center;border:1px dashed #94a3b8;border-radius:6px;padding:4mm 3mm;box-sizing:border-box;break-inside:avoid;page-break-inside:avoid} ' +
+                '.qlab img{width:46mm;height:46mm;image-rendering:pixelated} ' +
                 '.qn{font-weight:700;font-size:11pt;margin-top:2mm;word-break:break-word} ' +
                 '.qs{font-size:9pt;color:#334155;margin-top:1mm} .qi{font-family:monospace;font-size:8pt;color:#2563eb;margin-top:1mm}';
             const html = '<!doctype html><html><head><meta charset="utf-8"><title>In nhãn QR</title><style>' + css +
@@ -230,10 +294,8 @@
             document.body.appendChild(tmp);
             let inner = '';
             for (const r of rows) {
-                const id = String(r[0] || '').trim() || String(r[1] || '').trim();
-                const link = _mqShareLink(location.origin, location.pathname, _mqSheet(), id, _mqSummaryOpts(r));
-                tmp.innerHTML = '';
-                try { new QRCode(tmp, { text: link, width: 220, height: 220, correctLevel: QRCode.CorrectLevel.M }); } catch (e) { continue; }
+                const link = _mqLinkFor(r);
+                if (!_mqDrawQr(tmp, _mqTextFor(r, link), link, 260)) continue;
                 const d = _mqDataUrl(tmp);
                 if (d) inner += _mqLabelHtml(d, _mqCaption(r));
             }

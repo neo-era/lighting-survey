@@ -4,7 +4,7 @@ function load() {
     const src = require('../tools/app-source.cjs').appSource();
     const m = src.match(/\/\/ @@MARKERQR_START([\s\S]*?)\/\/ @@MARKERQR_END/);
     if (!m) throw new Error('Chưa có block @@MARKERQR_START/END');
-    return new Function(m[1] + '\nreturn { _mqShareLink, _mqCaption, _mqFilename, _mqParseMarker, _mqSummaryOpts };')();
+    return new Function(m[1] + '\nreturn { _mqShareLink, _mqCaption, _mqFilename, _mqParseMarker, _mqSummaryOpts, _mqQrText, _mqQrTryLevels };')();
 }
 let pass = 0, fail = 0;
 const ok = (n, c) => { c ? pass++ : fail++; console.log((c ? '✓ ' : '✗ ') + n); };
@@ -53,6 +53,41 @@ ok('parse rỗng → rỗng', H._mqParseMarker('') === '');
 // === _mqSummaryOpts ===
 const s1 = H._mqSummaryOpts(['Q5_012', 'Trụ STK', '', '', '', '', '', 'VTS', '', '', 'LED', '100W']);
 ok('summaryOpts t/k/p', s1.t === 'Trụ STK' && s1.k === 'LED' && s1.p === '100W');
+
+
+// === _mqQrText (v218): QR chứa đầy đủ nội dung marker + link ở dòng cuối ===
+const R = new Array(31).fill('');
+Object.assign(R, { 0: 'TK_001', 1: 'T1-CS05', 2: '11,5351047', 3: '106,4789589', 4: 'Trụ nghiêng nhẹ', 5: 'Admintrator',
+    6: '1', 7: 'CS.T1', 8: 'Trụ STK', 9: 'Cần đơn', 10: 'LED', 11: '100W', 12: 'https://lh3.googleusercontent.com/d/abc',
+    13: '2026-11-30T06:47:14Z', 14: 'T1-CS04', 15: '30', 16: 'PE-12', 17: 'ĐT 741', 18: 'Phường Tân Khai',
+    19: '524788', 20: '1275651', 21: '2', 22: 'ngam', 26: 'B', 27: '8', 28: 'CXV/DSTA 4X25MM²-0,6/1kV', 29: 'moi_led' });
+const LINK = 'https://neo-era.github.io/lighting-survey/?view=tankhai&m=TK_001';
+const q = H._mqQrText(R, LINK, { typeLabel: 'Trụ STK', stateLabel: 'Lắp mới LED (generic)' });
+const lines = q.split('\n');
+ok('QR text: dòng đầu là tên trụ', /T1-CS05/.test(lines[0]));
+ok('QR text: dòng cuối là link', lines[lines.length - 1] === LINK || lines[lines.length - 1].endsWith(LINK));
+for (const [lbl, v] of [['ID', 'TK_001'], ['loại', 'Trụ STK'], ['tủ', 'CS.T1'], ['loại cần', 'Cần đơn'], ['đèn', 'LED'], ['công suất', '100W'],
+    ['số bóng', '2'], ['chiều cao', '8'], ['pha', 'B'], ['mã PE', 'PE-12'], ['đường', 'ĐT 741'], ['phường', 'Phường Tân Khai'],
+    ['lat', '11.5351047'], ['lon', '106.4789589'], ['VN2000 X', '524788'], ['VN2000 Y', '1275651'], ['marker gốc', 'T1-CS04'],
+    ['khoảng cách', '30'], ['cáp ngầm', 'ngầm'], ['spec cáp', 'CXV/DSTA'], ['trạng thái', 'Lắp mới LED'], ['ghi chú', 'Trụ nghiêng nhẹ']])
+    ok('QR text có ' + lbl, q.includes(v));
+ok('QR text KHÔNG có người KS', !q.includes('Admintrator'));
+ok('QR text KHÔNG có link ảnh', !q.includes('googleusercontent'));
+ok('QR text toạ độ dấu chấm (không phẩy)', !/11,5351047/.test(q));
+const qEmpty = H._mqQrText(['X1', 'T9', '', '', '', '', '1'], LINK, { typeLabel: 'Trụ STK' });
+ok('QR text bỏ trường rỗng (không dòng "Pha:" trống)', !/Pha:\s*$/m.test(qEmpty) && !/:\s*$/m.test(qEmpty.split('\n').slice(0, -1).join('\n')));
+const long = R.slice(); long[4] = 'x'.repeat(500);
+ok('ghi chú dài bị cắt (QR ≤ 700 ký tự)', H._mqQrText(long, LINK, {}).length <= 700);
+const cab = R.slice(); cab[6] = '5'; cab[30] = '12';
+ok('tủ: có số nhà trong địa chỉ', /12 ĐT 741/.test(H._mqQrText(cab, LINK, { typeLabel: 'Tủ chiếu sáng nổi' })));
+
+// === _mqQrTryLevels: M → L → chỉ link ===
+let calls = [];
+const mk = fail => (txt, lv) => { calls.push(lv + ':' + (txt === LINK ? 'link' : 'text')); if (fail.includes(lv + (txt === LINK ? 'link' : ''))) throw new Error('overflow'); };
+calls = []; ok('M được → dùng text', H._mqQrTryLevels(mk([]), 'T', LINK) === 'text' && calls.join() === 'M:text');
+calls = []; ok('M lỗi → thử L', H._mqQrTryLevels(mk(['M']), 'T', LINK) === 'text' && calls.join() === 'M:text,L:text');
+calls = []; ok('M,L lỗi → chỉ link', H._mqQrTryLevels(mk(['M', 'L']), 'T', LINK) === 'link' && calls[2] === 'M:link');
+calls = []; ok('tất cả lỗi → null', H._mqQrTryLevels(mk(['M', 'L', 'Mlink']), 'T', LINK) === null);
 
 console.log(`\n=== ${pass} pass / ${fail} fail ===`);
 process.exit(fail ? 1 : 0);
