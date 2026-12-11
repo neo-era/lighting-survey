@@ -1165,6 +1165,15 @@ Hệ mét x Đông / y Bắc / z lên; azimuth 0 = Bắc, theo chiều kim. Chi�
 Mức 1: ô `#cgExport3d` (modal Xuất CAD, mặc định tắt, `cg_export_3d`) → thêm `…-3D.dxf` (`src/features/dxf3d.js`, `_generate3dDxf`): R12, LINE/3DFACE/POLYLINE 3D (70=8)/POINT/TEXT, layer `3D_*`, cáp ngầm z −0,7, nền OSM z 0 tái dùng `_osmPrefetch`.
 Mức 2 (xem 3D) / mức 3 (glTF/IFC) đọc `docs/design-3d.md`. Test `tests/pole3d.test.mjs`, `tests/dxf3d-export.test.mjs`.
 
+### Xem 3D trong app (mức 2)
+Nút `#btnView3d` "🧊 Xem 3D" (☰ → Xuất dữ liệu) → `openView3D()` (`src/features/view3d.js`): lớp phủ `#view3dOverlay` toàn màn hình, bản đồ 2D không bị đụng; `closeView3D()` / Esc giải phóng WebGL.
+Dòng = `loadedData` lọc theo `_activeFilters` (`_v3dFilterRows`, bỏ tầng zoom chỉ-tủ); > `V3D_MAX_OBJECTS` = 3000 → chỉ lấy trong khung nhìn bản đồ, vẫn quá thì 3000 điểm gần tâm (`_v3dLimitRows`, báo trên thanh trên).
+Phần thuần khối `@@VIEW3D` (`_v3dBuildSceneData(rows,{colorMode,osmData,resolveParent})` → poles/arms/heads/cabinets/cables/roads/buildings/legend, mét cục bộ `p3dLocalProjector`) — dùng lại `p3dBuildScene`, không viết lại hình học.
+three.js **0.160.1** nạp lười bằng `import()` ESM (`_v3dLoadThree`, jsdelivr → unpkg), KHÔNG có thẻ `<script>` three trong index.html. InstancedMesh cho thân trụ/cần/đầu đèn/tủ/nón sáng; đường + nhà gộp 1 BufferGeometry; ~10–15 draw call bất kể số trụ.
+Màu theo trạng thái [29] (`V3D_STATE_STYLES`, thu_can/udc gộp `thu_kem`, moi_* chi tiết → `moi_khac`) hoặc theo tủ (`_v3dCabinetColors`, nhớ `v3d_color`). Trụ chiều cao giả định ([27] trống) = mờ + chấm rỗng.
+Nền OSM tải SAU khi cảnh hiện (`_cgFetchOsm` → dựng sẵn/Overpass); lỗi mạng chỉ báo nhẹ. Màu cảnh = biến `--v3d-*` (có bản tối); nút Đóng/thanh trạng thái dùng `--inverse-bg`.
+Chọn trụ = khoảng cách màn hình tới đoạn chân→đỉnh (≤ 22 px), không raycast. Test `tests/view3d.test.mjs`.
+
 ### Reverse geocoding không đồng bộ
 ```javascript
 // _pendingGeocodePromise — tránh race condition khi drag marker liên tục

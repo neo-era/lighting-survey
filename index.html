@@ -1393,6 +1393,10 @@
                                 <i class="fa fa-share-alt"></i> Sơ đồ cáp
                             </button>
                         </div>
+                        <!-- Mức 2 số hóa 3D — xem cảnh 3D các trụ đang lọc (src/features/view3d.js, three.js nạp lười) -->
+                        <button id="btnView3d" onclick="openView3D()" class="ctrl-btn outline" style="margin-bottom:0;font-size:12px;padding:8px;margin-top:6px;width:100%;">
+                            🧊 Xem 3D
+                        </button>
                         <!-- Nhập CSV tọa độ (VN-2000 hoặc WGS-84 Lat/Lon) -->
                         <input type="file" id="csvImportInput" accept=".csv,.xlsx,.xls" style="display:none" onchange="_onCsvImportChange(this)">
                         <button onclick="document.getElementById('csvImportInput').click()" class="ctrl-btn outline" style="margin-bottom:0;font-size:12px;padding:8px;margin-top:6px;width:100%;">
@@ -2975,6 +2979,7 @@
     <script src="src/core/cad-rotate.js"></script>
     <script src="src/core/pole3d.js"></script>
     <script src="src/features/dxf3d.js"></script>
+    <script src="src/features/view3d.js"></script>
     <script src="src/features/cable-check.js"></script>
     <script src="src/features/align-route.js"></script>
     <script src="src/features/route-summary.js"></script>

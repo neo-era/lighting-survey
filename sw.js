@@ -21,6 +21,7 @@ const STATIC_ASSETS = [
   'src/core/cad-rotate.js',
   'src/core/pole3d.js',
   'src/features/dxf3d.js',
+  'src/features/view3d.js',
   'src/features/cable.js',
   'src/features/media.js',
   'src/features/backup.js',

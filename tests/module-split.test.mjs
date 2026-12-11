@@ -21,6 +21,7 @@ const MODULES = {
     'src/core/cad-rotate.js': { place: 'before', fns: ['_rotMake', '_rotTextAngle', '_rotBounds', '_rotBestAngle', '_rotScoreA3'] },
     'src/core/pole3d.js': { place: 'before', fns: ['p3dNum', 'p3dPoleHeight', 'p3dLocalProjector', 'p3dPoleModel', 'p3dArmAzimuths', 'p3dIsDrivable', 'p3dRoadSegments', 'p3dBuildRoadIndex', 'p3dNearestRoad', 'p3dHeadingFromRoad', 'p3dCableModel', 'p3dBuildScene'] },
     'src/features/dxf3d.js': { place: 'before', fns: ['_d3RemapOsmLayer', '_d3SceneToDxf', '_generate3dDxf', '_cgWant3d', '_cgExport3dIfEnabled'] },
+    'src/features/view3d.js': { place: 'before', fns: ['_v3dStateKey', '_v3dFilterRows', '_v3dLimitRows', '_v3dCabinetColors', '_v3dBuildSceneData', '_v3dInfo', '_v3dLoadThree', 'openView3D', 'closeView3D', '_v3dNorth', '_v3dSetColorMode', '_v3dToggleCones', '_v3dHideInfo'] },
     'src/core/cad-symlib.js': { place: 'before', fns: ['_csDxfName', '_csLampKind', '_csPickBlock', '_csStateLayer', '_csDef', '_csBlockDxf', '_csInsertScale', '_csBlockBBox', '_csRealRot', '_csLabel'] },
     'src/features/cable-check.js': { place: 'before', fns: ['_openLongCableCheck', '_lcRefreshList', '_deleteLongCablesSelected', '_lcTuClear', '_lcTuUndo', '_lcTuRerun', '_lcXoaDelete', '_tuCablePlan', '_xoaPlan', '_rowMapByNamePreferCoord'] },
     'src/features/route-summary.js': { place: 'before', fns: ['_openRouteSummary', '_exportRouteSummary', '_rsGroup', '_rsSummarize', '_rsFillCt5', '_rsFillWdx'] },

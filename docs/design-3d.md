@@ -6,11 +6,11 @@ Ba mức:
 |---|---|---|---|
 | Lõi | Hình học trụ/tủ/cần/cáp từ dữ liệu khảo sát — hàm thuần | `src/core/pole3d.js` | ✅ v222 |
 | 1 | Xuất DXF 3D (AutoCAD 2021, DIALux evo) | `src/features/dxf3d.js` | ✅ v222 |
-| 2 | Xem 3D trong app | — | chưa làm, dùng lõi |
+| 2 | Xem 3D trong app | `src/features/view3d.js` | ✅ (nhánh feat/view3d) |
 | 3 | Xuất glTF / IFC | — | chưa làm, dùng lõi |
 
 Test: `tests/pole3d.test.mjs` (lõi, trích khối `// @@POLE3D_START … // @@POLE3D_END` bằng `tools/app-source.cjs`),
-`tests/dxf3d-export.test.mjs` (DXF 3D qua `loadAppSandbox()`).
+`tests/dxf3d-export.test.mjs` (DXF 3D qua `loadAppSandbox()`), `tests/view3d.test.mjs` (mức 2: khối `@@VIEW3D` + nút + nạp lười).
 
 ## 1. Hệ trục, đơn vị, quy ước
 
@@ -117,7 +117,62 @@ Lỗi 3D chỉ báo lỗi, không ảnh hưởng file 2D. Chỉ áp cho bản v�
 Định dạng: R12 (AC1009), HEADER có `$ACADVER`, `$INSBASE`, `$EXTMIN/$EXTMAX` (gồm z). STYLE STANDARD = times.ttf,
 tiếng Việt mã hoá `\U+XXXX`. **Không** XDATA/APPID (xem CLAUDE.md v209). Đã soát `ezdxf.recover` + `audit`: 0 lỗi.
 
-## 4. Giới hạn đã biết
+## 4. Mức 2 — Xem 3D trong app (`src/features/view3d.js`)
+
+**Mở**: ☰ → Xuất dữ liệu → **🧊 Xem 3D** (`#btnView3d` → `openView3D()`). Lớp phủ `#view3dOverlay` (z-index 9000) che bản đồ;
+Leaflet không bị đổi gì → **Đóng** / Esc (`closeView3D()`) trả lại bản đồ nguyên trạng, giải phóng geometry/material/WebGL context.
+
+**Tập dòng**: `loadedData` lọc theo bộ lọc bản đồ đang áp (`_activeFilters` → `_v3dFilterRows`; không áp tầng zoom "chỉ tủ").
+Dòng thiếu toạ độ bị bỏ và đếm. Nếu > `V3D_MAX_OBJECTS` (3000): chỉ lấy trong khung nhìn bản đồ (`'viewport'`);
+khung nhìn vẫn quá → 3000 điểm gần tâm khung (`'viewport-nearest'`); không có khung → cắt (`'cap'`). Thanh trên ghi rõ "giới hạn N/M".
+
+**Thư viện — three.js 0.160.1** (MIT, không token/không trả phí): `import('https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.min.js')`
+(dự phòng unpkg) trong `_v3dLoadThree()` — chỉ chạy khi bấm nút, nên không làm chậm lúc mở app. Lý do chọn:
+- phổ biến, ổn định, có `InstancedMesh` + `ShapeUtils` (tam giác hoá mái nhà) sẵn; ~170 KB gzip;
+- dynamic `import()` gọi được từ classic script → không cần bundler, không cần thẻ `<script>` trong index.html;
+- r160 vẫn có bản UMD nhưng in cảnh báo deprecated → dùng ESM. Không dùng `OrbitControls` (addon import bare `'three'` cần import map)
+  → tự viết điều khiển ~80 dòng; MapLibre/Cesium bị loại (Cesium cần token ion, MapLibre 3D cần tile vector/terrain).
+- SW cache-first host CDN (`cdn-libs-v2`) → mở lại được khi offline sau lần đầu.
+
+**Khối thuần `@@VIEW3D`** (test bằng Node): `_v3dStateKey/_v3dStateStyle`, `_v3dFilterRows`, `_v3dLimitRows`, `_v3dCabinetColors`,
+`_v3dRoadWidth` (dùng `_osmRoadWidth` nếu có), `_v3dBuildSceneData(rows, {colorMode, osmData, resolveParent})` → 
+`{ origin, bounds, poles[], arms[], heads[], cabinets[], cables:{aerial,underground}, roads[{pts,width}], buildings[{ring,height}], legend, stats }`,
+`_v3dInfo(item)` → thẻ thông tin. Hệ toạ độ = mét cục bộ quanh trọng tâm (`p3dLocalProjector`) — tránh mất chính xác float32 với VN-2000.
+Hình học trụ/cần/tủ/cáp + hướng cần theo đường lấy **nguyên** từ `p3dBuildScene` (resolveParent = `_rowIndex/_resolveParent` của app).
+
+**Dựng cảnh** (mỗi loại 1 draw call):
+
+| Thành phần | Cách vẽ |
+|---|---|
+| Mặt đất | Plane z = −0,03 |
+| Đường OSM (xe chạy) | Dải mặt đường = quad mỗi đoạn ± ½ bề rộng + đĩa 8 cạnh tại đỉnh (nối giao lộ); tim đường nét đứt; z = 0 |
+| Nhà OSM | Đùn tường + mái (triangulate); cao = `height` hoặc `building:levels` × 3,2 m, thiếu → 2 tầng |
+| Thân trụ | `InstancedMesh` trụ thon 8 cạnh, cao = chiều cao lõi; 2 mesh: số liệu (đặc) / giả định (mờ 50%) |
+| Dấu cỡ cố định | Vạch đứng tô màu + chấm tại đỉnh (`Points`, `sizeAttenuation:false`): chấm đặc = số liệu, chấm rỗng = giả định → thấy được khi lùi xa |
+| Cần / đầu đèn | `InstancedMesh` hộp mảnh start→head / hộp 0,7×0,32×0,14 phát sáng nhẹ |
+| Tủ | `InstancedMesh` hộp xoay theo heading; tủ ngầm vẽ nắp 0,12 m trên mặt đất |
+| Cáp nổi / ngầm | LineSegments liền / nét đứt mờ `depthTest:false` (thấy xuyên mặt đất) |
+| Nón sáng (tuỳ chọn, tắt) | `InstancedMesh` nón hở, đỉnh tại đầu đèn, bán kính đáy 0,75 × cao, cộng màu |
+
+**Màu**: theo trạng thái [29] (`V3D_STATE_STYLES`: chưa phân loại · giữ · thu hồi · thu hồi + cần/UDC · LED mới · LED thay HPS ·
+lắp mới chi tiết · tháo lắp · khác) hoặc theo tủ (góc vàng 137,5° trên danh sách tên đã sắp xếp — ổn định). Nhớ `localStorage.v3d_color`.
+Chú giải chỉ liệt kê nhóm có mặt + đếm, ghi số trụ chiều cao giả định và số đường/nhà OSM.
+
+**Điều khiển**: 1 ngón / chuột trái = xoay + nghiêng (3–85°); 2 ngón = chụm zoom + kéo + xoay; chuột phải / Shift = kéo; lăn = zoom.
+La bàn = về Bắc (hoạt ảnh 350 ms). Chạm (< 7 px, < 450 ms) → chọn đối tượng gần nhất theo khoảng cách màn hình tới đoạn chân→đỉnh (≤ 22 px)
+— trụ quá mảnh để raycast bằng ngón tay. Thẻ: tên, loại, tủ, đèn × số bóng, công suất, chiều cao + nguồn, hướng cần + nguồn, trạng thái.
+Vẽ theo yêu cầu (chỉ render khi có thay đổi) → không tốn pin khi đứng yên.
+
+**Nền OSM**: tải SAU khi cảnh đã hiện (`_cgFetchOsm` → nền đường dựng sẵn + Overpass cho nhà, timeout 30 s); về thì dựng lại (giữ camera
++ đối tượng đang chọn, hướng cần chuyển sang 'road'). Lỗi mạng → báo "Không tải được nền OSM", cảnh vẫn dùng được.
+
+**Chế độ sáng/tối**: màu cảnh đọc từ biến `--v3d-sky/-ground/-road/-bldg/-cable/-cable-ngam` (có bản tối theo cùng mẫu app.css);
+khung dùng `--surface-solid/--text/--border`; nút Đóng + thanh trạng thái chữ trắng trên `--inverse-bg`.
+
+**Hiệu năng đo** (Chromium headless, SwiftShader CPU — máy thật nhanh hơn): 3000 trụ + 2950 cáp: dữ liệu cảnh 15–20 ms, dựng GPU 13–15 ms,
+7 draw call; Node: 3000 trụ ~37 ms. Cảnh mẫu 26 trụ + 2 tủ + 40 nhà + 2 đường: 15 draw call.
+
+## 5. Giới hạn đã biết
 
 - Chiều cao, độ vươn, góc ngẩng, kích thước tủ phần lớn là **giả định** (cột [27] thường trống) — `heightSource`/`reachSource` cho biết nguồn.
 - Cáp chỉ vẽ khi **cả cha lẫn con** nằm trong bộ lọc và có toạ độ; cha ngoài bộ lọc → bỏ (đếm `cableNoParent`).
@@ -128,3 +183,6 @@ tiếng Việt mã hoá `\U+XXXX`. **Không** XDATA/APPID (xem CLAUDE.md v209). 
 - Toạ độ VN-2000 lớn (~600 000 / 1 190 000 m): DIALux evo có thể cảnh báo xa gốc — khi nhập nên chọn "dời về gốc"
   (hoặc đặt offset đầu ra trong modal). Khi nhập DIALux chọn đơn vị **mét**.
 - `3D_DEN` là điểm, không phải bộ đèn photometric: trong DIALux phải đặt bộ đèn (IES/LDT) tại các điểm này.
+- Mức 2: nón sáng chỉ là hình minh hoạ (không phải độ rọi); không có nhãn tên trụ trong cảnh (chạm để xem); đường vẽ theo bề rộng
+  ước lượng, giao lộ nối bằng đĩa tròn (không bo góc như bản 2D); nhà phẳng mái, không địa hình; > 3000 đối tượng bị giới hạn theo khung nhìn.
+- Mức 2 cần WebGL; lần đầu cần mạng tải three.js (sau đó SW cache).
