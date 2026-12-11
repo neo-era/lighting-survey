@@ -3685,7 +3685,8 @@
         // Escape Unicode text cho DXF: ký tự >= U+0080 → \U+XXXX
         function _dxfEscape(text) {
             if (text == null) return '';
-            const str = String(text);
+            // Xuống dòng / ký tự điều khiển (Alt+Enter trong ô sheet) → khoảng trắng: DXF là cặp dòng mã/giá trị, 1 \n làm vỡ cả file
+            const str = String(text).replace(/\s*[\r\n]+\s*/g, ' ').replace(/[\x00-\x1f\x7f]/g, ' ');
             let out = '';
             for (let i = 0; i < str.length; i++) {
                 const code = str.charCodeAt(i);
