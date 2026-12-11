@@ -7,10 +7,10 @@ Ba mức:
 | Lõi | Hình học trụ/tủ/cần/cáp từ dữ liệu khảo sát — hàm thuần | `src/core/pole3d.js` | ✅ v222 |
 | 1 | Xuất DXF 3D (AutoCAD 2021, DIALux evo) | `src/features/dxf3d.js` | ✅ v222 |
 | 2 | Xem 3D trong app | — | chưa làm, dùng lõi |
-| 3 | Xuất glTF / IFC | — | chưa làm, dùng lõi |
+| 3 | Bản sao số glTF (.glb) + IFC4 (.ifc) | `src/features/twin3d.js` | ✅ |
 
 Test: `tests/pole3d.test.mjs` (lõi, trích khối `// @@POLE3D_START … // @@POLE3D_END` bằng `tools/app-source.cjs`),
-`tests/dxf3d-export.test.mjs` (DXF 3D qua `loadAppSandbox()`).
+`tests/dxf3d-export.test.mjs` (DXF 3D qua `loadAppSandbox()`), `tests/twin3d.test.mjs` (glTF/IFC: khối `@@TWIN3D` + sandbox).
 
 ## 1. Hệ trục, đơn vị, quy ước
 
@@ -117,7 +117,71 @@ Lỗi 3D chỉ báo lỗi, không ảnh hưởng file 2D. Chỉ áp cho bản v�
 Định dạng: R12 (AC1009), HEADER có `$ACADVER`, `$INSBASE`, `$EXTMIN/$EXTMAX` (gồm z). STYLE STANDARD = times.ttf,
 tiếng Việt mã hoá `\U+XXXX`. **Không** XDATA/APPID (xem CLAUDE.md v209). Đã soát `ezdxf.recover` + `audit`: 0 lỗi.
 
-## 4. Giới hạn đã biết
+## 4. Mức 3 — Bản sao số glTF / IFC (`src/features/twin3d.js`)
+
+UI: modal Xuất CAD, ngay dưới ô 🧊 Xuất 3D → **🧊 Bản sao số: [GLB] [IFC]** (`_cgExportTwin('glb'|'ifc')`).
+Đặt ở modal CAD (không ở ☰ panel) vì dùng chung bộ lọc 4 chiều, kinh tuyến trục, offset đầu ra và tuỳ chọn OSM
+(hướng cần theo đường) — y như DXF 3D. Cổng quyền `_authExportGate('twin_glb'|'twin_ifc', n)`.
+Luồng: `_cgTwinOpts()` → `_cgPrefetchOsm` (1 lần, có cache) → `_generateTwin(fmt, opts)` → `_d3PrepareScene` (dxf3d.js) → `twinGlb` / `twinIfc` → `_saveBlob`.
+Tên file `ban-sao-so-<sheet>-<stamp>.glb|.ifc`. Không thư viện, không dịch vụ ngoài.
+
+### Gốc toạ độ & định vị
+- `twinOrigin(scene)` = tâm khung bao chân trụ/tủ, **làm tròn mét** (hệ VN-2000 + offset đầu ra). Toạ độ trong file = toạ độ − gốc
+  (float32 glTF giữ được ~mm trong vài km).
+- Lat/lon của gốc = `convertVn2000ToLatLon(gốc − (dE, dN), KTT, k0)`.
+
+### Thuộc tính chung — `twinProps(o)` (36 trường)
+`idTru, tenTru, loai, loaiTen, tuDieuKhien, loaiTru, loaiCan, loaiDen, congSuat, soLuongDen (dữ liệu), soBong (mô hình), maPE, duong,
+phuongXa, soNha, phase, chieuCao, heightSource, loaiCap, cableSpec, trangThai, trangThaiTen, markerGoc, khoangCach, lat, lon, vn2000X, vn2000Y,
+accuracy, gpsMode, capNhat, hinhAnh (row[12]), ghiChu, nguoiKS, huong, huongNguon`. Mỗi trường có `kind` (label/text/real/int/length) để ra kiểu IFC.
+Cáp: `tu, den, loaiCap, cableSpec, chieuDaiNgang, khoangCach, tuDieuKhien`.
+
+### glTF 2.0 (.glb) — `twinGlb(scene, meta)` → `Uint8Array`
+- Header 12 byte + chunk JSON (đệm space) + chunk BIN (đệm 0), mọi khúc căn 4 byte. UTF-8 tự mã hoá (không cần TextEncoder).
+- Hệ trục: lõi `(x, y, z)` → glTF `(x, z, −y)` (X Đông, Y lên, Z Nam) — phép quay thật (det = +1) nên chiều tam giác giữ nguyên.
+- Cây node: `Trụ và tủ` (mỗi trụ/tủ 1 node: `name` = tên trụ, `translation` = chân − gốc, `extras` = `{doiTuong:'tru'|'tu', …twinProps}`)
+  + `Cáp` (mỗi cáp 1 node, `extras.doiTuong = 'cap'`).
+- Lưới: thân trụ trụ tròn 12 cạnh (đường kính `shaftWidth`), cần = dầm vuông 0,06 m, đầu đèn hộp 0,6 × 0,3 × 0,12 (vật liệu "Bộ đèn" phát sáng),
+  tủ = hộp `box.corners`, cáp = dầm vuông 0,04 m theo polyline lõi. Pháp tuyến phẳng theo mặt, chỉ số uint32.
+- Vật liệu theo trạng thái `twinStateClass(row[29])`: Hiện hữu (xám) · Thu hồi (đỏ) · Thu hồi cần/UDC (lam) · Lắp mới (xanh lá) · Thay đèn (xanh dương) · Tháo lắp lại (cam).
+- `asset.extras`: `origin {vn2000X, vn2000Y, lat, lon, elevation}`, `crs {name, projection, cm, k0, dE, dN, note}`, `axes`, `units`, `counts`.
+- 3 bufferView (position/normal có `byteStride` 12 vì nhiều accessor dùng chung; index không stride).
+
+### IFC4 ADD2 TC1 (.ifc) — `twinIfc(scene, meta)` → chuỗi STEP
+
+| Đối tượng | Lớp IFC4 | Hình học | Lý do |
+|---|---|---|---|
+| Dự án | `IfcProject` | — | đơn vị SI: m, m², m³, rad |
+| Khu vực | `IfcSite` (RefLatitude/RefLongitude = gốc, RefElevation 0) | — | IFC4 chưa có `IfcRoad`/`IfcFacility` (IFC4.3) → Site chứa thẳng phần tử, không cần IfcBuilding |
+| Trụ | `IfcMember` `.POST.` | `IfcExtrudedAreaSolid` + `IfcCircleProfileDef` | trụ đèn là cột đứng tự do, không phải cột chịu lực công trình (`IfcColumn`); `POST` là kiểu "cột đứng" chuẩn của IfcMember |
+| Cần đèn | `IfcMember` `.USERDEFINED.` ObjectType `CAN_DEN` | rectangle 0,06 đùn theo trục cần | đặt trong trụ bằng `IfcRelAggregates` |
+| Bộ đèn | `IfcLightFixture` `.DIRECTIONSOURCE.` | rectangle 0,6 × 0,3, dày 0,12, nóc ở đầu cần | đèn đường chiếu có hướng |
+| Tủ | `IfcElectricDistributionBoard` `.DISTRIBUTIONBOARD.` | rectangle rộng × sâu đùn theo cao (tủ ngầm z âm) | lớp tủ điện của IFC4 |
+| Cáp | `IfcCableSegment` `.CABLESEGMENT.` | Axis `IfcPolyline` 3D (`Curve3D`) + Body `IfcSweptDiskSolid` r = 0,02 (`AdvancedSweptSolid`) | cáp ngầm đi z −0,7 có 2 ống lên |
+| Mạch theo tủ | `IfcDistributionCircuit` `.LIGHTING.` | — | `IfcRelAssignsToGroup` gom tủ + trụ + cáp có [7] = tên tủ; `IfcRelServicesBuildings` → Site |
+
+- Định vị: `IfcProjectedCRS` (Name `VN-2000 / TM KTT 105°45'`, Description ghi KTT/k0/E0 và offset dE/dN nếu có, GeodeticDatum `VN-2000`,
+  MapProjection `Transverse Mercator`, MapUnit mét) + `IfcMapConversion` (Eastings/Northings = gốc, OrthogonalHeight 0, trục X không xoay, Scale bỏ trống = 1).
+- Thuộc tính: `IfcPropertySet` **`LS_LightingSurvey`** (tiền tố `Pset_` dành cho bộ thuộc tính chuẩn buildingSMART) qua `IfcRelDefinesByProperties`;
+  ô trống → `NominalValue = $`; chuỗi dài (ảnh, ghi chú) `IfcText`, còn lại `IfcLabel` (≤ 255 ký tự), số `IfcReal`/`IfcInteger`/`IfcLengthMeasure`.
+- Chuỗi STEP: `'` → `''`, `\` → `\\`, ngoài ASCII → `\X2\hhhh\X0\` — file thuần ASCII.
+- **GlobalId tất định**: `twinGuid(khoá)` = băm 128 bit (cyrb128, gắn bit version 8/variant RFC 4122) → nén 22 ký tự như `ifcopenshell.guid.compress`.
+  Khoá: `obj:<ID>/pole|cabinet|arm/i|lamp/i|pset|agg`, cáp `cable:<khoá con>><khoá cha>`, dự án/site/mạch theo `projectKey = lighting-survey:<sheet>`.
+  Thiếu ID → `obj:<tên>@<lat,lon>`; ID trùng → `#2`, `#3` theo thứ tự gặp. Xuất lại (đổi thứ tự dòng, giờ) → GUID không đổi.
+- Header: `FILE_DESCRIPTION(('ViewDefinition [DesignTransferView]'),'2;1')`, `FILE_SCHEMA(('IFC4'))`. Không có OwnerHistory (tuỳ chọn ở IFC4).
+
+### Kiểm chứng (12/2026, dữ liệu giả lập 6 trụ + 2 tủ + 6 cáp)
+- `gltf-validator` 2.0.0-dev.3.10: 0 lỗi / 0 cảnh báo / 0 info / 0 hint.
+- `ifcopenshell` 0.9.0: `validate(express_rules=True)` không có lỗi; đọc lại Pset của trụ đủ 36 trường; `ifcopenshell.geom` dựng được 28/28 sản phẩm có hình học.
+
+### Giới hạn mức 3
+- Hình học giản lược (cùng giả định của lõi); chưa có nền đường/địa hình trong glTF/IFC (OSM chỉ dùng để xoay cần).
+- Chưa thử mở bằng Revit/Navisworks/BIMcollab/QGIS trên máy người dùng; GLB chỉ kiểm bằng validator (chưa xem trực quan trong trình xem).
+- Không có `IfcLightFixtureType`/phân bố quang (IES/LDT) — cần thêm nếu dùng tính toán chiếu sáng.
+- IFC4 không có cấu trúc không gian hạ tầng (IfcRoad/IfcFacility của IFC4.3); quan hệ điện chỉ ở mức nhóm (mạch theo tủ), chưa có `IfcDistributionPort`/`IfcRelConnectsPorts`.
+- Bảng trạng thái `TWIN_STATE_LABEL` chép từ ô chọn trong index.html — thêm trạng thái mới phải thêm ở đây (thiếu thì hiện mã thô).
+
+## 5. Giới hạn đã biết (mức 1)
 
 - Chiều cao, độ vươn, góc ngẩng, kích thước tủ phần lớn là **giả định** (cột [27] thường trống) — `heightSource`/`reachSource` cho biết nguồn.
 - Cáp chỉ vẽ khi **cả cha lẫn con** nằm trong bộ lọc và có toạ độ; cha ngoài bộ lọc → bỏ (đếm `cableNoParent`).
