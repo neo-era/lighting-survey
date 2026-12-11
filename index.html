@@ -7509,6 +7509,19 @@
             if (meters < 10)  return `±${meters.toFixed(2)} m`;
             return `±${meters.toFixed(0)} m`;
         }
+        // v220 — chế độ RTK mà sai số > 0,5 m (chưa RTK FIXED/FLOAT) → hỏi lại trước khi dùng vị trí GPS.
+        // Ca thật Hung/D17 (11/12/2026): máy báo RTK nhưng thực chất SPS ±14 m → trụ lệch ~30 m.
+        const RTK_CONFIRM_MAX_M = 0.5;
+        function _gpsPoorFixMessage(mode, acc) {
+            if (mode !== 'rtk' || !(acc > RTK_CONFIRM_MAX_M)) return '';
+            return `⚠ Đang ở chế độ RTK nhưng sai số ${formatAccuracy(acc)} (chưa RTK FIXED).\n`
+                + `Vị trí có thể lệch vài chục mét — kiểm tra Nuwa / mock location.\n\n`
+                + `Vẫn dùng vị trí này?`;
+        }
+        function _confirmPoorFix(acc, mode) {
+            const m = _gpsPoorFixMessage(mode || currentGpsMode, acc);
+            return !m || window.confirm(m);
+        }
         function rtkStatus(acc) {
             if (acc <= 0.05) return { label: 'RTK FIXED', color: '#10b981', emoji: '🟢' };
             if (acc <= 0.50) return { label: 'RTK FLOAT', color: '#f59e0b', emoji: '🟡' };
@@ -7610,6 +7623,7 @@
                 displayError(`GPS chưa đạt ngưỡng (${formatAccuracy(acc)} > ${formatAccuracy(_gpsAccThreshold)}). Đang chờ tín hiệu tốt hơn...`);
                 return;
             }
+            if (!_confirmPoorFix(acc)) return;
 
             if (_isMarkerFormOpen()) {
                 // Cập nhật tọa độ vào form đang mở
@@ -8469,6 +8483,10 @@
                     if (!addMarkerMode) return;
                     if (pos.coords.accuracy > _gpsAccThreshold) {
                         displayError(`GPS chưa đạt ngưỡng (${formatAccuracy(pos.coords.accuracy)} > ${formatAccuracy(_gpsAccThreshold)}). Chạm vào bản đồ để chọn vị trí.`);
+                        return;
+                    }
+                    if (!_confirmPoorFix(pos.coords.accuracy)) {
+                        displayInfo('Chạm vào bản đồ để chọn vị trí.');
                         return;
                     }
                     showMarkerPopupAt(pos.coords.latitude, pos.coords.longitude);
@@ -13119,6 +13137,7 @@
                     displayError(`GPS chưa đạt ngưỡng (${formatAccuracy(pos.coords.accuracy)} > ${formatAccuracy(_gpsAccThreshold)}). Chạm vào bản đồ để chọn vị trí.`);
                     return;
                 }
+                if (!_confirmPoorFix(pos.coords.accuracy)) return;
                 const lat = pos.coords.latitude, lon = pos.coords.longitude;
                 const overlay = document.getElementById('markerPopupForm');
                 const formOpen = overlay && overlay.style.display === 'flex';
