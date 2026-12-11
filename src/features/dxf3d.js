@@ -37,7 +37,8 @@
 
         function _d3Esc(text) {
             let out = '';
-            const s = String(text == null ? '' : text);
+            // Xuống dòng / ký tự điều khiển trong ô sheet → khoảng trắng (DXF là cặp dòng mã/giá trị: 1 \n làm vỡ cả file)
+            const s = String(text == null ? '' : text).replace(/\s*[\r\n]+\s*/g, ' ').replace(/[\x00-\x1f\x7f]/g, ' ');
             for (let i = 0; i < s.length; i++) {
                 const c = s.charCodeAt(i);
                 out += c < 128 ? s[i] : '\\U+' + c.toString(16).toUpperCase().padStart(4, '0');

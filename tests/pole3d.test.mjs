@@ -126,5 +126,16 @@ ok('cảnh: mỗi object giữ tham chiếu row', sc.objects.every(o => Array.is
 
 ok('lõi không đụng DOM/Leaflet/window', !/\b(document|window|L\.|localStorage|loadedData)\b/.test(m[1].replace(/\/\/.*$/gm, '')));
 
+// ── Trụ cha NẰM NGOÀI tập dòng (bộ lọc / giới hạn khung nhìn) — giống bản 2D (_parentLL tra toàn bộ dữ liệu) ──
+{
+    const par = row({ 0: 'PA', 1: 'CHA', 2: '10.7700', 3: '106.7000', 6: 1 });
+    const child = row({ 0: 'CH', 1: 'CON', 2: '10.7700', 3: '106.7003', 6: 1, 14: 'CHA' });   // cha ở phía Tây
+    const sc = P.p3dBuildScene([child], { project: proj, resolveParent: r => (r === child ? par : null) });
+    const o = sc.objects[0];
+    ok('cha ngoài tập dòng vẫn dùng để định hướng cần (headingSource = parent)', o && o.headingSource === 'parent', o && o.headingSource);
+    ok('…hướng cần vuông góc tuyến cáp (0° hoặc 180°)', o && (angNear(o.heading, 0) || angNear(o.heading, 180)), o && o.heading);
+    ok('…nhưng KHÔNG vẽ cáp tới cha ngoài tập dòng (đếm cableNoParent)', sc.cables.length === 0 && sc.stats.cableNoParent === 1);
+}
+
 console.log('\n=== Result:', pass, 'pass /', fail, 'fail ===');
 process.exit(fail > 0 ? 1 : 0);

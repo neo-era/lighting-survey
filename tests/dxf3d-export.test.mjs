@@ -144,6 +144,18 @@ ok('kinh tuyến 105° (k0 0,9996) giống bản 2D', ax6.some(e => Math.abs(n(e
 await sb.ctx._generate3dDxf(baseOpts({ _osmPrefetch: undefined }));
 ok('OSM bật, chưa có dữ liệu → tải đúng 1 lần', overpassCalls === 1, overpassCalls);
 
+// ── Tên trụ có xuống dòng (ô sheet Alt+Enter / nhập Excel) không được làm vỡ cấu trúc cặp mã/giá trị ──
+{
+    const bad = data.concat([row({ 0: 'NL', 1: 'Trụ A\nB\r\nC', 2: '10.7750', 3: '106.7000', 6: 1, 7: 'TỦ-ĐỨC-BÀ' })]);
+    sb.ctx.__rows = bad; sb.run('loadedData = __rows;');
+    const dx = await sb.ctx._generate3dDxf(baseOpts({ osmOptions: null, _osmPrefetch: null }));
+    sb.ctx.__rows = data; sb.run('loadedData = __rows;');
+    const ls = dx.split('\r\n');
+    ok('tên trụ có xuống dòng: không dòng nào chứa \\n/\\r, mã nhóm luôn là số', !ls.some(l => /[\r\n]/.test(l)) &&
+        parse(dx).P.every(([c]) => /^-?\d+$/.test(c)));
+    ok('…chữ vẫn giữ (xuống dòng → khoảng trắng)', ls.some(l => /^Tr\\U\+1EE5 A B C$/.test(l)));
+}
+
 // ── Lọc ──
 let threw = null;
 try { await sb.ctx._generate3dDxf(baseOpts({ filters: { tus: ['KHONG-CO'], basenames: [], nguoiKS: [], phuongXa: [] } })); } catch (e) { threw = e; }

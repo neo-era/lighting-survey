@@ -279,7 +279,13 @@ function p3dBuildScene(rows, opts) {
         const p = pos.get(r);
         if (!p) { stats.skippedNoCoord++; return; }
         const par = resolve(r);
-        const hd = p3dHeadingFromRoad(p.x, p.y, opts.roadIndex || null, { parent: par ? pos.get(par) : null, defaults: D, maxDist: opts.maxRoadDist });
+        // Cha có thể nằm ngoài tập dòng (bộ lọc / giới hạn khung nhìn) — vẫn dùng vị trí của nó để định hướng cần (như bản 2D)
+        let parPos = par ? pos.get(par) : null;
+        if (par && !parPos) {
+            const pla = p3dNum(par[2]), plo = p3dNum(par[3]);
+            if (isFinite(pla) && isFinite(plo) && !(pla === 0 && plo === 0)) parPos = opts.project(pla, plo);
+        }
+        const hd = p3dHeadingFromRoad(p.x, p.y, opts.roadIndex || null, { parent: parPos, defaults: D, maxDist: opts.maxRoadDist });
         const o = p3dPoleModel(r, { project: () => p, heading: hd.source === 'default' ? undefined : hd.heading, headingSource: hd.source, defaults: D });
         if (!o) { stats.skippedNoCoord++; return; }
         objects.push(o); byRow.set(r, o);
