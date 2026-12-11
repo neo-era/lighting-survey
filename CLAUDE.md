@@ -1165,6 +1165,13 @@ Hệ mét x Đông / y Bắc / z lên; azimuth 0 = Bắc, theo chiều kim. Chi�
 Mức 1: ô `#cgExport3d` (modal Xuất CAD, mặc định tắt, `cg_export_3d`) → thêm `…-3D.dxf` (`src/features/dxf3d.js`, `_generate3dDxf`): R12, LINE/3DFACE/POLYLINE 3D (70=8)/POINT/TEXT, layer `3D_*`, cáp ngầm z −0,7, nền OSM z 0 tái dùng `_osmPrefetch`.
 Mức 2 (xem 3D) / mức 3 (glTF/IFC) đọc `docs/design-3d.md`. Test `tests/pole3d.test.mjs`, `tests/dxf3d-export.test.mjs`.
 
+### Bản sao số glTF/IFC (mức 3)
+Modal Xuất CAD → nhóm **🧊 Bản sao số: [GLB] [IFC]** (`_cgExportTwin(fmt)`, `src/features/twin3d.js`) — cùng bộ lọc/kinh tuyến/offset/OSM; cảnh lấy qua `_d3PrepareScene(opts)` (dxf3d.js, dùng chung với DXF 3D).
+Khối thuần `@@TWIN3D`: `twinGlb(scene, meta)` → `Uint8Array` (tự ghi GLB, X Đông · Y lên · Z −Bắc, gốc = `twinOrigin` làm tròn mét, gốc VN-2000 + lat/lon + KTT/offset trong `asset.extras`); `twinIfc(scene, meta)` → STEP IFC4.
+IFC: Project → Site (RefLat/Lon, `IfcMapConversion` + `IfcProjectedCRS` VN-2000) chứa trụ `IfcMember .POST.` (gom cần `IfcMember .USERDEFINED.` + `IfcLightFixture`), tủ `IfcElectricDistributionBoard`, cáp `IfcCableSegment` (Axis polyline + `IfcSweptDiskSolid`); mỗi tủ [7] = `IfcDistributionCircuit .LIGHTING.`.
+Thuộc tính (`twinProps`, 36 trường) = glTF `node.extras` = Pset **`LS_LightingSurvey`** (không dùng tiền tố `Pset_` — dành cho buildingSMART; khoá `idTru` chứ không `id` — `get_psets` của ifcopenshell chèn khoá `id`).
+⚠ GlobalId = `twinGuid('obj:<ID>/pole' …)` tất định — đổi khoá là đổi GUID ở mọi lần xuất sau. Test `tests/twin3d.test.mjs` (`TWIN_OUT=<dir>` ghi file mẫu); đã soát `gltf-validator` 0 lỗi, `ifcopenshell.validate` (express rules) 0 lỗi.
+
 ### Reverse geocoding không đồng bộ
 ```javascript
 // _pendingGeocodePromise — tránh race condition khi drag marker liên tục

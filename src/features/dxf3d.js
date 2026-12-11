@@ -4,7 +4,7 @@
 //   LINE (10/20/30 – 11/21/31) · 3DFACE (4 đỉnh 10..13/20..23/30..33) · POLYLINE 3D (70=8, VERTEX 70=32) · POINT · TEXT.
 // Mở được AutoCAD 2021 và nhập DIALux evo (Import → DWG/DXF, đơn vị mét).
 // Toạ độ = VN-2000 thật theo kinh tuyến trục + offset đầu ra của modal (không tự xoay).
-// Globals: _d3SceneToDxf, _d3RemapOsmLayer, _generate3dDxf, _cgWant3d, _cgExport3dIfEnabled
+// Globals: _d3SceneToDxf, _d3RemapOsmLayer, _d3PrepareScene, _generate3dDxf, _cgWant3d, _cgExport3dIfEnabled
 // Test: tests/dxf3d-export.test.mjs
 
         // Layer cố định của file 3D: [tên, màu ACI, linetype]
@@ -145,7 +145,9 @@
 
         // Sinh DXF 3D từ loadedData theo cùng opts của modal Xuất CAD (filters, outputOffset, cm, osmOptions,
         // orientByRoad, scale, signal). opts._osmPrefetch ({data, err} | null): dữ liệu OSM đã tải — có thì KHÔNG tải lại.
-        async function _generate3dDxf(opts) {
+        // Lọc dòng + chiếu VN-2000 (+ offset) + OSM → cảnh lõi. Dùng chung cho DXF 3D (mức 1) và bản sao số (mức 3).
+        // Trả { scene, osmData, cm, k0, dE, dN, project }.
+        async function _d3PrepareScene(opts) {
             opts = opts || {};
             const filters = opts.filters || {};
             const rows = _filterRowsForCadExport(filters).filter(_cgHasCoord);
@@ -175,6 +177,12 @@
                 project, roadIndex,
                 resolveParent: idx ? (r => _resolveParent(r, idx)) : undefined
             });
+            return { scene, osmData, cm, k0, dE, dN, project };
+        }
+
+        async function _generate3dDxf(opts) {
+            opts = opts || {};
+            const { scene, osmData, cm, k0, dE, dN } = await _d3PrepareScene(opts);
 
             // Nền đường z = 0: vẽ bằng chính _drawOsmBasemapInDxf (tim/mép/bo góc/tên) rồi đổi lớp OSM_* → 3D_*
             const extra = [];

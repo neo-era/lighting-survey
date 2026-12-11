@@ -462,6 +462,22 @@
                     </div>
                 </div>
 
+                <!-- Số hóa 3D mức 3: bản sao số glTF/IFC (src/features/twin3d.js, docs/design-3d.md) — dùng chung bộ lọc,
+                     kinh tuyến, offset, OSM của modal này nên đặt ngay cạnh ô Xuất 3D -->
+                <div style="margin-bottom:14px;">
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;font-weight:700;color:var(--text);">
+                        🧊 Bản sao số:
+                        <button type="button" id="cgTwinGlbBtn" class="ctrl-btn outline" style="padding:4px 12px;font-size:12px;"
+                                onclick="_cgExportTwin('glb')" title="glTF nhị phân — xem trong trình xem 3D, Blender, Cesium…">GLB</button>
+                        <button type="button" id="cgTwinIfcBtn" class="ctrl-btn outline" style="padding:4px 12px;font-size:12px;"
+                                onclick="_cgExportTwin('ifc')" title="IFC4 — mở bằng phần mềm BIM (BIMcollab Zoom, Revit, BlenderBIM, QGIS…)">IFC</button>
+                    </div>
+                    <div style="margin-top:4px;padding:5px 8px;font-size:11px;color:var(--text-muted);background:var(--surface-2);border-radius:4px;">
+                        Xuất mô hình 3D có thuộc tính từng trụ/tủ (ID, loại, đèn, công suất, pha, trạng thái, toạ độ, ảnh…) theo bộ lọc phía trên.
+                        <b>GLB</b>: màu theo trạng thái cải tạo. <b>IFC4</b>: trụ, cần, đèn, tủ, cáp + mạch theo tủ, định vị VN-2000 (gốc ghi trong file).
+                    </div>
+                </div>
+
                 <!-- Block thật trích từ bản vẽ mẫu (HPS-BETON, LED-STK, TDK_HIENHUU…) -->
                 <div style="margin-bottom:14px;">
                     <label style="display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;color:var(--text);cursor:pointer;user-select:none;">
@@ -2975,6 +2991,7 @@
     <script src="src/core/cad-rotate.js"></script>
     <script src="src/core/pole3d.js"></script>
     <script src="src/features/dxf3d.js"></script>
+    <script src="src/features/twin3d.js"></script>
     <script src="src/features/cable-check.js"></script>
     <script src="src/features/align-route.js"></script>
     <script src="src/features/route-summary.js"></script>
