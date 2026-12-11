@@ -9,7 +9,7 @@ PWA khảo sát hệ thống chiếu sáng công cộng. Single-page app + GAS b
 
 ```
 index.html          ← app chính (HTML + CSS + phần lớn JS)
-src/core/*.js       ← hàm thuần dùng chung (text, utils, vn2000, dxf-utils, cad-drawing, mst)
+src/core/*.js       ← hàm thuần dùng chung (text, utils, vn2000, dxf-utils, cad-drawing, mst, pole3d)
 src/features/*.js   ← tính năng tách khỏi index.html:
                       đợt 1 (v173, nạp trước script chính): cable-check.js (Kiểm tra sơ đồ cáp), align-route.js (Căn thẳng tuyến UI)
                       đợt 2 (v174, ngắt script tại chỗ): cad-export.js (Xuất CAD — gồm @@ROADLAMP, @@ROADALIGN), osm.js (Overpass + @@OSMROAD)
@@ -1158,6 +1158,12 @@ Lỗi thật Tân Khai: trụ cách đều 30 m nằm sát tim OSM lệch xen k�
 
 ### Bỏ Mapbox (v221)
 Lớp nền Mapbox Streets (token `pk.…` lộ trong mã, hay 403) đã gỡ hẳn khỏi `initializeMap()` và danh sách lớp nền. Nền mặc định = **Google Maps**. Test `tests/no-mapbox.test.mjs` chặn đưa lại.
+
+### Số hóa 3D — lõi pole3d + DXF 3D (v222)
+Lõi thuần `src/core/pole3d.js` (khối `@@POLE3D`, không DOM/Leaflet): `p3dPoleModel(row,{project,heading})`, `p3dHeadingFromRoad`, `p3dCableModel`, `p3dBuildScene(rows,{project,roadIndex,resolveParent})`.
+Hệ mét x Đông / y Bắc / z lên; azimuth 0 = Bắc, theo chiều kim. Chiều cao [27] trống → mặc định `P3D_DEFAULTS.poleHeight` (STK 8 · trang trí 4 · HTLT 8,5 · TTLT 12) + `heightSource`.
+Mức 1: ô `#cgExport3d` (modal Xuất CAD, mặc định tắt, `cg_export_3d`) → thêm `…-3D.dxf` (`src/features/dxf3d.js`, `_generate3dDxf`): R12, LINE/3DFACE/POLYLINE 3D (70=8)/POINT/TEXT, layer `3D_*`, cáp ngầm z −0,7, nền OSM z 0 tái dùng `_osmPrefetch`.
+Mức 2 (xem 3D) / mức 3 (glTF/IFC) đọc `docs/design-3d.md`. Test `tests/pole3d.test.mjs`, `tests/dxf3d-export.test.mjs`.
 
 ### Reverse geocoding không đồng bộ
 ```javascript

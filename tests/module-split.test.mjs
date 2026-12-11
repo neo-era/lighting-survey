@@ -19,6 +19,8 @@ const MODULES = {
     'src/core/cad-titleblock-qbt.js': { place: 'before', fns: ['_qbtTextW', '_qbtFit', '_qbtDrawTitleBlock', '_qbtDrawHeader', '_qbtLegendRows', '_qbtLegendSize', '_qbtDrawLegendTable', '_qbtCabinetAddress', '_qbtDrawSym', '_qbtSheetForm'] },
     'src/core/cad-titleblock-akt.js': { place: 'before', fns: ['_aktDrawTitleBlock', '_aktDrawHeader', '_aktLegendItems', '_aktLegendSize', '_aktDrawLegend'] },
     'src/core/cad-rotate.js': { place: 'before', fns: ['_rotMake', '_rotTextAngle', '_rotBounds', '_rotBestAngle', '_rotScoreA3'] },
+    'src/core/pole3d.js': { place: 'before', fns: ['p3dNum', 'p3dPoleHeight', 'p3dLocalProjector', 'p3dPoleModel', 'p3dArmAzimuths', 'p3dIsDrivable', 'p3dRoadSegments', 'p3dBuildRoadIndex', 'p3dNearestRoad', 'p3dHeadingFromRoad', 'p3dCableModel', 'p3dBuildScene'] },
+    'src/features/dxf3d.js': { place: 'before', fns: ['_d3RemapOsmLayer', '_d3SceneToDxf', '_generate3dDxf', '_cgWant3d', '_cgExport3dIfEnabled'] },
     'src/core/cad-symlib.js': { place: 'before', fns: ['_csDxfName', '_csLampKind', '_csPickBlock', '_csStateLayer', '_csDef', '_csBlockDxf', '_csInsertScale', '_csBlockBBox', '_csRealRot', '_csLabel'] },
     'src/features/cable-check.js': { place: 'before', fns: ['_openLongCableCheck', '_lcRefreshList', '_deleteLongCablesSelected', '_lcTuClear', '_lcTuUndo', '_lcTuRerun', '_lcXoaDelete', '_tuCablePlan', '_xoaPlan', '_rowMapByNamePreferCoord'] },
     'src/features/route-summary.js': { place: 'before', fns: ['_openRouteSummary', '_exportRouteSummary', '_rsGroup', '_rsSummarize', '_rsFillCt5', '_rsFillWdx'] },

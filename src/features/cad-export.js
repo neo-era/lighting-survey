@@ -3819,6 +3819,8 @@
             if (_cbReal) { try { _cbReal.checked = localStorage.getItem('cg_real_blocks') !== '0'; } catch(e){_swallow(e);} }
             const _cbRot = document.getElementById('cgAutoRotate');   // v203 — mặc định tắt
             if (_cbRot) { try { _cbRot.checked = localStorage.getItem('cg_auto_rotate') === '1'; } catch(e){_swallow(e);} }
+            const _cb3d = document.getElementById('cgExport3d');    // v222 — mặc định tắt
+            if (_cb3d) { try { _cb3d.checked = localStorage.getItem('cg_export_3d') === '1'; } catch(e){_swallow(e);} }
             _cgRestoreRoadWidths();
             _cgCurrentFilters = _restoreCadExportFilters();
             _cgRenderOffsetPresets();
@@ -4680,7 +4682,9 @@
                     console.log('[Export DXF] partitions:', partitions.length);
                     if (partitions.length <= 1) {
                         console.log('[Export DXF] Single-sheet path — calling generator...');
-                        const dxfText = await _generateCadDrawing(opts);
+                        // v222 — bật Xuất 3D: tải OSM 1 lần, dùng chung cho bản 2D và bản 3D
+                        const pre3d = (typeof _cgWant3d === 'function' && _cgWant3d()) ? await _cgPrefetchOsm(opts) : undefined;
+                        const dxfText = await _generateCadDrawing(pre3d ? { ...opts, _osmPrefetch: pre3d } : opts);
                         console.log('[Export DXF] DXF length:', dxfText ? dxfText.length : 'NULL');
                         if (!dxfText) throw new Error('Generator trả về null/undefined');
                         const baseName = `thiet-ke-${opts.templateId}-${stamp}`;
@@ -4690,6 +4694,7 @@
                             : await _maybeZipWithStamps(dxfText, baseName);
                         _saveBlob(packed.blob, packed.filename);
                         displayInfo && displayInfo((packed.isZip ? '✅ Đã xuất zip (DXF + dấu/chữ ký)' : '✅ Đã xuất DXF') + _cgNoGpsNote(opts.filters));
+                        if (typeof _cgExport3dIfEnabled === 'function') await _cgExport3dIfEnabled(opts, baseName, pre3d);
                         if (opts.templateId === 'state') _pushRevisionOnExport('state');
                     } else {
                         if (partitions.length > 10 && !confirm(`Bản vẽ có ${partitions.length} tờ. Việc xuất zip có thể mất nhiều thời gian. Tiếp tục?`)) return;
@@ -4711,6 +4716,7 @@
                         const zipBlob = await zip.generateAsync({ type: 'blob' });
                         _saveBlob(zipBlob, `thiet-ke-${opts.templateId}-${stamp}.zip`);
                         displayInfo && displayInfo(`✅ Đã xuất zip: ${dxfFiles.length}/${partitions.length} DXF` + _cgNoGpsNote(opts.filters));
+                        if (typeof _cgExport3dIfEnabled === 'function') await _cgExport3dIfEnabled(opts, `thiet-ke-${opts.templateId}-${stamp}`, osmPrefetch);
                         if (opts.templateId === 'state') _pushRevisionOnExport('state');
                     }
                     return;
@@ -4764,6 +4770,7 @@
                     _saveBlob(zipBlob, `ban-ve-${stamp}.zip`);
                     displayInfo && displayInfo(`✅ Đã xuất zip: ${dxfFiles.length} DXF${pdfBlob ? ' + 1 PDF' : ''}` + _cgNoGpsNote(opts.filters));
                     if (opts.templateId === 'state') _pushRevisionOnExport('state');
+                    if (typeof _cgExport3dIfEnabled === 'function') await _cgExport3dIfEnabled(opts, `ban-ve-${stamp}`);
                 }
             } catch (err) {
                 console.error('[CAD Gen] Export error:', err);

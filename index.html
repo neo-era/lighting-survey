@@ -448,6 +448,20 @@
                     </div>
                 </div>
 
+                <!-- v222 — Số hóa 3D mức 1: xuất thêm file DXF 3D (src/features/dxf3d.js, docs/design-3d.md) -->
+                <div style="margin-bottom:14px;">
+                    <label style="display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;color:var(--text);cursor:pointer;user-select:none;">
+                        <input type="checkbox" id="cgExport3d" style="width:16px;height:16px;cursor:pointer;"
+                               onchange="try{localStorage.setItem('cg_export_3d', this.checked ? '1' : '0')}catch(e){}">
+                        🧊 Xuất 3D (trụ có chiều cao, cáp ngầm dưới đất)
+                    </label>
+                    <div style="margin-top:4px;padding:5px 8px;font-size:11px;color:var(--text-muted);background:var(--surface-2);border-radius:4px;">
+                        Khi xuất DXF, tải thêm file <b>…-3D.dxf</b>: trụ đứng theo chiều cao (cột Chiều cao trụ, trống → mặc định theo loại),
+                        cần + đầu đèn ở cao độ thật, tủ dạng hộp, cáp nổi treo gần đỉnh trụ, cáp ngầm ở −0,7 m, nền đường OSM ở z = 0.
+                        Toạ độ VN-2000 thật (không tự xoay), đơn vị mét — mở AutoCAD hoặc nhập DIALux evo.
+                    </div>
+                </div>
+
                 <!-- Block thật trích từ bản vẽ mẫu (HPS-BETON, LED-STK, TDK_HIENHUU…) -->
                 <div style="margin-bottom:14px;">
                     <label style="display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;color:var(--text);cursor:pointer;user-select:none;">
@@ -2959,6 +2973,8 @@
     <script src="src/core/cad-titleblock-qbt.js"></script>
     <script src="src/core/cad-titleblock-akt.js"></script>
     <script src="src/core/cad-rotate.js"></script>
+    <script src="src/core/pole3d.js"></script>
+    <script src="src/features/dxf3d.js"></script>
     <script src="src/features/cable-check.js"></script>
     <script src="src/features/align-route.js"></script>
     <script src="src/features/route-summary.js"></script>
