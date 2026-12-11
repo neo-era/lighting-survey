@@ -1156,6 +1156,9 @@ Lỗi thật Tân Khai: trụ cách đều 30 m nằm sát tim OSM lệch xen k�
 ### RTK sai số lớn — hỏi trước khi dùng (v220)
 `_confirmPoorFix(acc, mode)` (index.html, cạnh `formatAccuracy`): chế độ RTK mà sai số > `RTK_CONFIRM_MAX_M` = 0,5 m → `confirm()` "Vẫn dùng vị trí này?"; Hủy thì giữ vị trí cũ / chạm bản đồ để chọn. Gọi ở 3 chỗ lấy GPS cho marker: `startAddMarker`, nút "Vị trí hiện tại", `useBgGpsPosition` — sau kiểm ngưỡng `_gpsAccThreshold`. Chế độ phone không hỏi. Ca thật Hung/D17: báo RTK nhưng SPS ±14 m → trụ lệch ~30 m. ⚠ Cột "Độ chính xác" (row[23]) lưu sai số của **lần lấy GPS cuối**, kể cả khi vị trí là chọn trên bản đồ. Test `tests/gps-poor-fix-confirm.test.mjs`.
 
+### Bỏ Mapbox (v221)
+Lớp nền Mapbox Streets (token `pk.…` lộ trong mã, hay 403) đã gỡ hẳn khỏi `initializeMap()` và danh sách lớp nền. Nền mặc định = **Google Maps**. Test `tests/no-mapbox.test.mjs` chặn đưa lại.
+
 ### Reverse geocoding không đồng bộ
 ```javascript
 // _pendingGeocodePromise — tránh race condition khi drag marker liên tục
