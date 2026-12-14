@@ -1181,6 +1181,9 @@ IFC: Project → Site (RefLat/Lon, `IfcMapConversion` + `IfcProjectedCRS` VN-200
 Thuộc tính (`twinProps`, 36 trường) = glTF `node.extras` = Pset **`LS_LightingSurvey`** (không dùng tiền tố `Pset_` — dành cho buildingSMART; khoá `idTru` chứ không `id` — `get_psets` của ifcopenshell chèn khoá `id`).
 ⚠ GlobalId = `twinGuid('obj:<ID>/pole' …)` tất định — đổi khoá là đổi GUID ở mọi lần xuất sau. Test `tests/twin3d.test.mjs` (`TWIN_OUT=<dir>` ghi file mẫu); đã soát `gltf-validator` 0 lỗi, `ifcopenshell.validate` (express rules) 0 lỗi.
 
+### Khống chế dung lượng ảnh lưu (v223)
+Ảnh khảo sát ≤ `IMG_MAX_BYTES` = 300 KB/ảnh (đo 12/2026: TB 540 KB, max 1 MB). `_imgFitBytes(encode, longSide, opts)` (index.html, cạnh `IMG_MAX_SIDE`): hạ chất lượng JPEG theo `IMG_QUALITIES` (0,82→0,5) trước, chưa đủ mới thu cạnh dài ×0,85 dần về `IMG_MIN_SIDE` = 1024; không đạt thì trả bản nhỏ nhất. `resizeImageDataUrl` luôn xuất JPEG (PNG → nền trắng); `_stampImageDataUrl` (ghi chữ lên ảnh) chỉ hạ chất lượng, ⚠ không mã hoá lại 0,85 cố định (ảnh phình lại). Ảnh đã lưu trên Drive không bị nén lại. Test `tests/image-size-cap.test.mjs`.
+
 ### Reverse geocoding không đồng bộ
 ```javascript
 // _pendingGeocodePromise — tránh race condition khi drag marker liên tục

@@ -4856,6 +4856,39 @@
         // xuống ~384px dù đặt 1200px, vì vòng lặp thu nhỏ chạy tới 7 vòng mới lọt.
         // 8M ký tự ≈ 6 MB JPEG — ảnh 2400px (~0.9 MB) không bao giờ chạm tới.
         const MAX_IMAGE_DATAURL_LEN = 8000000;
+        // v223 — Khống chế dung lượng ảnh lưu: trần IMG_MAX_BYTES/ảnh (đo 12/2026: TB 540 KB,
+        // max 1 MB/ảnh → ~105 MB mỗi 200 ảnh). Hạ chất lượng JPEG trước, chưa đủ mới thu cạnh dài
+        // dần về IMG_MIN_SIDE (vẫn đọc được nhãn thiết bị chụp cận). Luôn xuất JPEG (PNG chụp màn
+        // hình nặng gấp 5–10 lần; nền trong suốt → trắng).
+        const IMG_MAX_BYTES = 300 * 1024;
+        const IMG_MIN_SIDE  = 1024;
+        const IMG_QUALITIES = [0.82, 0.74, 0.66, 0.58, 0.5];
+        function _dataUrlBytes(u) {
+            const s = String(u || ''); const i = s.indexOf(',');
+            if (i < 0) return 0;
+            const b = s.slice(i + 1).replace(/\s/g, '');
+            const pad = b.endsWith('==') ? 2 : (b.endsWith('=') ? 1 : 0);
+            return Math.max(0, Math.floor(b.length * 3 / 4) - pad);
+        }
+        // encode(quality, longSide) → dataURL. Thuần — test được bằng bộ mã hoá giả.
+        function _imgFitBytes(encode, longSide, opts) {
+            const o = opts || {};
+            const max = o.maxBytes || IMG_MAX_BYTES;
+            const minSide = Math.min(longSide, o.minSide || IMG_MIN_SIDE);
+            const qs = o.qualities || IMG_QUALITIES;
+            let side = longSide, best = null;
+            for (;;) {
+                for (const q of qs) {
+                    const url = encode(q, side);
+                    const bytes = _dataUrlBytes(url);
+                    best = { url, q, side, bytes };
+                    if (bytes <= max) return Object.assign(best, { ok: true });
+                }
+                if (side <= minSide) break;
+                side = Math.max(minSide, Math.round(side * 0.85));
+            }
+            return Object.assign(best, { ok: false });
+        }
         const KHAOSAT_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRjBdN5epr38kL2jLituPUC4wJO_Ohr_AsFpzaZh6Azxxs_gkzGT5s3JiZ1uFkNQFP5epR2U_wYT6wT/pub?output=csv';
         const KHAOSAT_GAS_URL = 'https://script.google.com/macros/s/AKfycbxPFn7lnJZYdjUg5WlVq1P1JGI5O3rvcry_IVE3bhF5foDmbgT6KwBU4xFxHNwKruHRvQ/exec';
         const MAPILLARY_TOKEN = 'MLY|36684115377868575|f79dc382b6bbd9a0f9bdfe79c4eed78e';
@@ -8837,27 +8870,23 @@
         function resizeImageDataUrl(dataUrl, callback) {
             const img = new Image();
             img.onload = function() {
-                let width = img.width, height = img.height;
-                const scale = Math.min(1, IMG_MAX_SIDE / Math.max(width, height));
-                width = Math.round(width*scale); height = Math.round(height*scale);
+                const W0 = img.width, H0 = img.height;
+                if (!W0 || !H0) { callback('','Không thể đọc ảnh.'); return; }
+                const long0 = Math.max(W0, H0);
                 const canvas = document.createElement('canvas');
                 const ctx = canvas.getContext('2d');
-                const m = dataUrl.match(/^data:(image\/[^;]+);base64,/i);
-                const mime = m ? m[1].toLowerCase() : 'image/png';
-                const supported = ['image/png','image/jpeg','image/webp'];
-                const target = supported.includes(mime) ? mime : 'image/png';
-                function render() {
-                    canvas.width = width; canvas.height = height;
-                    ctx.clearRect(0,0,width,height);
-                    ctx.drawImage(img,0,0,width,height);
-                    return (target==='image/jpeg'||target==='image/webp') ? canvas.toDataURL(target,0.85) : canvas.toDataURL(target);
-                }
-                let result = render();
-                while (result.length > MAX_IMAGE_DATAURL_LEN && Math.max(width,height) > 120) {
-                    width = Math.round(width*.85); height = Math.round(height*.85); result = render();
-                }
-                if (result.length > MAX_IMAGE_DATAURL_LEN) { callback('','Ảnh quá lớn. Vui lòng chọn ảnh nhỏ hơn.'); return; }
-                callback(result);
+                const encode = function(q, side) {
+                    const k = Math.min(1, side / long0);
+                    const w = Math.max(1, Math.round(W0 * k)), h = Math.max(1, Math.round(H0 * k));
+                    canvas.width = w; canvas.height = h;
+                    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, w, h);   // PNG trong suốt → nền trắng
+                    ctx.drawImage(img, 0, 0, w, h);
+                    return canvas.toDataURL('image/jpeg', q);
+                };
+                const r = _imgFitBytes(encode, Math.min(long0, IMG_MAX_SIDE));
+                if (!r.url || r.url.length > MAX_IMAGE_DATAURL_LEN) { callback('','Ảnh quá lớn. Vui lòng chọn ảnh nhỏ hơn.'); return; }
+                if (!r.ok) console.warn('[image] chưa xuống được trần', IMG_MAX_BYTES, '→', r.bytes, 'B @', r.side, 'px q', r.q);
+                callback(r.url);
             };
             img.onerror = function() { callback('','Không thể đọc ảnh.'); };
             img.src = dataUrl;
@@ -8981,7 +9010,9 @@
                             ctx.fillText(t, pad, y);
                             y += fs * 1.15;
                         });
-                        resolve(cv.toDataURL('image/jpeg', 0.85));
+                        // Không mã hoá lại ở 0.85 cố định — ảnh đã ép ≤ trần sẽ phình lại. Chỉ hạ chất lượng.
+                        const fit = _imgFitBytes(function(q) { return cv.toDataURL('image/jpeg', q); }, ref, { minSide: ref });
+                        resolve(fit.url);
                     } catch (e) {
                         console.warn('[stamp] lỗi ghi thông tin lên ảnh:', e.message);
                         resolve(dataUrl);   // hỏng thì upload ảnh gốc, không chặn luồng lưu
