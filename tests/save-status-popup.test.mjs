@@ -96,6 +96,6 @@ ok("saveMarkerPopup không gọi _logAction('edit' trực tiếp", !/_logAction\
 ok('syncRowToGAS có hạn chờ (mạng yếu không treo mãi)', /\}, SAVE_TIMEOUT_ROW_MS\);/.test(src) && !/await fetch\(KHAOSAT_GAS_URL, \{\s*method: 'POST',\s*body: JSON\.stringify\(_syncPayloadFor/.test(src) && /SAVE_TIMEOUT_IMAGE_MS\)/.test(src));
 const auth = fs.readFileSync(new URL('../src/features/auth.js', import.meta.url), 'utf8');
 ok('hàng đợi đăng nhập báo lại thanh trạng thái', /_ssAfterAuthRetry\(it\.row, r\)/.test(auth));
-ok('sw.js cache v224 + precache save-status.js', /lighting-survey-v224/.test(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8')) && /save-status\.js/.test(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8')));
+ok('sw.js cache ≥ v224 + precache save-status.js', /lighting-survey-v22[4-9]/.test(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8')) && /save-status\.js/.test(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8')));
 
 console.log(`\n${pass} pass, ${fail} fail`); process.exit(fail ? 1 : 0);
