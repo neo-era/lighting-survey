@@ -53,6 +53,6 @@ const rz = src.slice(src.indexOf('function resizeImageDataUrl'), src.indexOf('fu
 ok('resizeImageDataUrl xuất JPEG + dùng _imgFitBytes', /toDataURL\('image\/jpeg', q\)/.test(rz) && /_imgFitBytes/.test(rz) && !/image\/png/.test(rz));
 const st = src.slice(src.indexOf('function _stampImageDataUrl'), src.indexOf('// Bulk sync N rows'));
 ok('_stampImageDataUrl không mã hoá lại 0.85 cố định', !/toDataURL\('image\/jpeg', 0\.85\)/.test(st) && /_imgFitBytes/.test(st));
-ok('sw.js cache v223', /lighting-survey-v223/.test(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8')));
+ok('sw.js cache ≥ v223', +((fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8').match(/lighting-survey-v(\d+)/) || [])[1] || 0) >= 223);
 
 console.log(`\n${pass} pass, ${fail} fail`); process.exit(fail ? 1 : 0);

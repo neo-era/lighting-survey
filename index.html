@@ -3005,6 +3005,7 @@
     <script src="src/features/backup.js"></script>
     <script src="src/core/perms.js"></script>
     <script src="src/features/auth.js"></script>
+    <script src="src/features/save-status.js"></script>
     <script src="src/features/user-admin.js"></script>
 
     <script>
@@ -6837,9 +6838,10 @@
             }
             marker._rowRef = row;
 
-            marker.bindPopup('', { minWidth: 280 });
+            marker.bindPopup('', _popupOptions());
             marker.on('popupopen', function() {
                 _currentPopupRow = row;
+                _applyPopupFit(marker.getPopup());
                 // v147 — cache popup HTML per row ID + hasIncident state
                 // Invalidate: khi save (_invalidatePopupCache), khi dragend (in-place), khi incident changes
                 const _pKey = String(row[0] || row[1] || '') + '_' + (_activeIncidents.has(normalizeText(String(row[1] || ''))) ? 1 : 0);
@@ -9123,10 +9125,63 @@
         }
         window._batchSyncRowsToGAS = _batchSyncRowsToGAS;
 
+        // v224 — Khung popup marker co giãn theo từng màn hình (lỗi thật: Samsung S24 popup cao hơn
+        // khung bản đồ → Leaflet autoPan đẩy bản đồ đi xa, popup "văng" khỏi màn hình). Bề rộng ≤ khung − 24 px,
+        // chiều cao ≤ khung − dải trên (nút ☰) − dải dưới; phần thân cuộn bên trong. Thuần — test được.
+        const POPUP_PAD_TOP = 64, POPUP_PAD_BOTTOM = 60, POPUP_PAD_SIDE = 12, POPUP_TIP = 22;   // đáy: chừa mũi nhọn + icon trụ để vẫn thấy trụ
+        function _popupFitSize(mapW, mapH) {
+            const W = Math.max(0, Number(mapW) || 0), H = Math.max(0, Number(mapH) || 0);
+            const width = Math.round(Math.max(220, Math.min(320, W - 2 * POPUP_PAD_SIDE)));
+            const maxHeight = Math.round(Math.max(180, H - POPUP_PAD_TOP - POPUP_PAD_BOTTOM - POPUP_TIP));
+            return { width, maxHeight };
+        }
+        function _popupOptions() {
+            return {
+                minWidth: 220, maxWidth: 320, autoPan: true,
+                autoPanPaddingTopLeft: L.point(POPUP_PAD_SIDE, POPUP_PAD_TOP),
+                autoPanPaddingBottomRight: L.point(POPUP_PAD_SIDE, POPUP_PAD_BOTTOM)
+            };
+        }
+        // Ghi kích thước vào biến CSS của khung bản đồ (CSS .leaflet-popup-content đọc --pc-w / --pc-maxh)
+        function _applyPopupFit(popup) {
+            try {
+                const mapEl = document.getElementById('map');
+                if (!mapEl || typeof map === 'undefined' || !map || !map.getSize) return;
+                const sz = map.getSize();
+                const f = _popupFitSize(sz.x, sz.y);
+                mapEl.style.setProperty('--pc-w', f.width + 'px');
+                mapEl.style.setProperty('--pc-maxh', f.maxHeight + 'px');
+                if (popup) { popup.options.maxWidth = f.width; popup.options.minWidth = Math.min(220, f.width); }
+                if (!_applyPopupFit._hooked) {       // xoay màn hình / thanh địa chỉ ẩn-hiện khi popup đang mở
+                    _applyPopupFit._hooked = true;
+                    map.on('resize', function() {
+                        const p = map._popup;
+                        if (p && map.hasLayer(p)) { _applyPopupFit(p); p.update(); }
+                    });
+                }
+            } catch (e) { console.warn('[popup-fit]', e); }
+        }
+
+        // v224 — mạng yếu ngoài hiện trường: fetch có thể treo mãi → "đang lưu" không bao giờ kết thúc.
+        // Quá hạn thì báo lỗi để người dùng bấm Thử lại (full_update upsert theo ID nên gửi lại không tạo trùng).
+        const SAVE_TIMEOUT_ROW_MS = 60000, SAVE_TIMEOUT_IMAGE_MS = 120000;
+        async function _fetchTimeout(url, init, ms) {
+            if (typeof AbortController === 'undefined') return fetch(url, init);
+            const ac = new AbortController();
+            const t = setTimeout(function() { ac.abort(); }, ms);
+            try { return await fetch(url, Object.assign({}, init, { signal: ac.signal })); }
+            catch (e) {
+                if (e && e.name === 'AbortError') throw new Error('quá ' + Math.round(ms / 1000) + ' giây không có phản hồi (mạng yếu)');
+                if (e && /Failed to fetch|NetworkError|Load failed/i.test(e.message || '')) throw new Error('mất kết nối mạng');
+                throw e;
+            } finally { clearTimeout(t); }
+        }
+
         async function syncRowToGAS(row, opts) {
             const silent = !!(opts && opts.silent);
             const oldTenTru = (opts && opts.oldTenTru) || '';
             syncRowToGAS.lastError = '';   // v216: lý do lỗi lần ghi gần nhất (chế độ silent không hiện toast)
+            syncRowToGAS.lastWarn = '';    // v224: lưu được nhưng ảnh chưa tải lên
             if (!KHAOSAT_GAS_URL) return false;
             try {
                 const imgSlots = (opts && opts.imageSlots)
@@ -9143,12 +9198,13 @@
                             const _stamped = await _stampImageDataUrl(_part, row);
                             const ext = getImageExtensionFromDataUrl(_stamped);
                             const soTru = _ii === 0 ? (row[1] || '') : ((row[1] || '') + '_' + (_ii + 1));
-                            const upRes = await fetch(KHAOSAT_GAS_URL, {
+                            const upRes = await _fetchTimeout(KHAOSAT_GAS_URL, {
                                 method: 'POST',
                                 body: JSON.stringify({ action: 'upload_image', imageBase64: getBase64FromDataUrl(_stamped), soTru, ext })
-                            });
+                            }, SAVE_TIMEOUT_IMAGE_MS);
                             const upData = await upRes.json();
                             if ((upData.status === 'auth_required' || upData.status === 'must_change_password') && typeof _authQueueRetry === 'function') {
+                                syncRowToGAS.lastError = 'phiên đăng nhập hết hạn — đăng nhập lại, app sẽ tự lưu tiếp';
                                 _authQueueRetry(row, opts);   // chưa đụng row[12] → lần lưu lại vẫn còn ảnh
                                 return false;
                             }
@@ -9170,11 +9226,12 @@
                         uploadedParts.push(_part);
                     }
                 }
+                if (uploadFailed) syncRowToGAS.lastWarn = 'ảnh chưa tải lên: ' + uploadErrorMsg;
                 if (uploadFailed && !silent) {
                     displayError('⚠ Upload ảnh Drive thất bại: ' + uploadErrorMsg + ' — marker vẫn lưu nhưng không có ảnh. Kiểm tra Console (F12) để xem chi tiết.');
                 }
                 if (uploadedParts.length > 0) row[12] = uploadedParts.filter(Boolean).join(';');
-                const res = await fetch(KHAOSAT_GAS_URL, {
+                const res = await _fetchTimeout(KHAOSAT_GAS_URL, {
                     method: 'POST',
                     body: JSON.stringify(_syncPayloadFor(opts, {
                         action: 'full_update',
@@ -9201,11 +9258,11 @@
                         // v203 — hàng ngắn (cache/CSV cũ chưa có cột 30) → không gửi, tránh xoá Số nhà trên sheet
                         ...(row.length > 30 ? { soNha: row[30] != null ? String(row[30]) : '' } : {})
                     }))
-                });
+                }, SAVE_TIMEOUT_ROW_MS);
                 const data = await res.json();
                 // v211: phiên hết hạn / phải đổi mật khẩu → giữ thay đổi, tự lưu lại sau khi đăng nhập
                 if ((data.status === 'auth_required' || data.status === 'must_change_password') && typeof _authQueueRetry === 'function') {
-                    syncRowToGAS.lastError = 'phiên đăng nhập hết hạn — đăng nhập lại rồi cập nhật lại';
+                    syncRowToGAS.lastError = 'phiên đăng nhập hết hạn — đăng nhập lại, app sẽ tự lưu tiếp';
                     _authQueueRetry(row, opts);
                     return false;
                 }
@@ -9341,9 +9398,8 @@
                     // Không tự mở popup sau khi lưu — user chủ động click nếu muốn xem
                     const rowRef = _capturedEditingRow;
                     hideMarkerPopup();
-                    syncRowToGAS(rowRef, { oldTenTru: oldName, imageSlots: _pendingImgSlots });
-                    _logAction('edit', rowRef, { nguoiKS: rowRef[5], loai: rowRef[6] });
-                    displaySuccess('Đã cập nhật marker — đang lưu lên Data...');
+                    // v224 — thanh trạng thái lưu hiện tới khi sheet xác nhận; nhật ký chỉ ghi khi lưu xong
+                    _saveTracked(rowRef, { oldTenTru: oldName, imageSlots: _pendingImgSlots }, 'edit', { nguoiKS: rowRef[5], loai: rowRef[6] });
                 } else {
                     // ── CHẾ ĐỘ THÊM MỚI ──
                     // Lưu accuracy + mode của fix gần nhất (mặc định mode hiện tại nếu chưa có fix)
@@ -9369,9 +9425,7 @@
                     hideMarkerPopup();
                     pendingNewMarker = true; addMarkerMode = true; pendingMarkerLocation = null;
                     updateAddMarkerButton();
-                    syncRowToGAS(newRow, { imageSlots: _pendingImgSlots });
-                    _logAction('edit', newRow, { nguoiKS: newRow[5], loai: newRow[6] });
-                    displayError('Đã thêm marker — đang lưu lên Data...');
+                    _saveTracked(newRow, { imageSlots: _pendingImgSlots }, 'edit', { nguoiKS: newRow[5], loai: newRow[6] });
                 }
             } catch (error) {
                 console.error('saveMarkerPopup error:', error);

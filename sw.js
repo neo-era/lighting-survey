@@ -1,4 +1,4 @@
-const CACHE = 'lighting-survey-v223';
+const CACHE = 'lighting-survey-v224';
 
 // Assets tĩnh pre-cache khi install (icon + ảnh mẫu + CAD blocks + title templates T21 + core modules)
 const STATIC_ASSETS = [
@@ -28,6 +28,7 @@ const STATIC_ASSETS = [
   'src/features/backup.js',
   'src/core/perms.js',
   'src/features/auth.js',
+  'src/features/save-status.js',
   'src/features/user-admin.js',
   'src/features/cable-check.js',
   'src/features/align-route.js',

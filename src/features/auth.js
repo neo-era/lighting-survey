@@ -307,7 +307,11 @@ async function _authFlushRetry() {
     if (!_authRetryQueue.length || typeof syncRowToGAS !== 'function') return;
     const items = _authRetryQueue.splice(0);
     let ok = 0;
-    for (const it of items) { if (await syncRowToGAS(it.row, Object.assign({}, it.opts, { silent: true }))) ok++; }
+    for (const it of items) {
+        const r = await syncRowToGAS(it.row, Object.assign({}, it.opts, { silent: true }));
+        if (r) ok++;
+        if (typeof _ssAfterAuthRetry === 'function') _ssAfterAuthRetry(it.row, r);   // v224 thanh trạng thái lưu
+    }
     if (typeof displayInfo === 'function' && ok) displayInfo('Đã lưu tiếp ' + ok + '/' + items.length + ' thay đổi đang chờ.');
 }
 
