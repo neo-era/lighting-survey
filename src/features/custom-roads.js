@@ -345,9 +345,12 @@
             }
             const osc = `<osmChange version="0.6" generator="lighting-survey"><create>${nodes}${ways}</create></osmChange>`;
             const blob = new Blob([osc], { type: 'application/xml' });
+            if (typeof _fsSave === 'function') _fsSave(blob, 'duong-tu-ve-' + _crSheet() + '.osc');
+            else {
             const a = document.createElement('a');
             a.href = URL.createObjectURL(blob); a.download = 'duong-tu-ve-' + _crSheet() + '.osc';
             document.body.appendChild(a); a.click(); a.remove();
+            }
             _crToast('Đã xuất .osc — mở trong JOSM/iD để kiểm tra rồi upload OSM.');
         }
 

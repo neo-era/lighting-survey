@@ -661,7 +661,8 @@
                     window._lastPdfFilename = fileName;
                     displayError(`✅ PDF sẵn sàng (Blob) — ${fileName}`, 'success');
                 } else {
-                    doc.save(fileName);
+                    if (typeof _fsSave === 'function') await _fsSave(doc.output('blob'), fileName);   // v226: iPhone
+                    else doc.save(fileName);
                     displayError(`Đã xuất: ${fileName}`, 'success');
                 }
 

@@ -3014,6 +3014,7 @@
     <script src="src/features/auth.js"></script>
     <script src="src/features/save-status.js"></script>
     <script src="src/features/app-settings.js"></script>
+    <script src="src/features/file-save.js"></script>
     <script src="src/features/user-admin.js"></script>
 
     <script>
@@ -9452,6 +9453,7 @@
 
         function downloadTextFile(filename, content) {
             const blob = new Blob([content], { type:'application/dxf;charset=utf-8' });
+            if (typeof _fsSave === 'function') { _fsSave(blob, filename); return; }
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.style.display='none'; a.href=url; a.download=filename;
@@ -9521,6 +9523,7 @@
                 const ext = getImageExtensionFromDataUrl(dataUrl);
                 const fileName = suggestedPath ? suggestedPath.replace(/^.*[\\/]/,'') : `marker-image.${ext}`;
                 fetch(dataUrl).then(r=>r.blob()).then(blob => {
+                    if (typeof _fsSave === 'function') { _fsSave(blob, fileName); return; }
                     const url = URL.createObjectURL(blob);
                     const a = document.createElement('a');
                     a.style.display='none'; a.href=url; a.download=fileName;
@@ -9639,7 +9642,9 @@
                     const buffer = await createExcelBufferWithImages(newMarkerRows);
                     if (buffer) downloadBlob = new Blob([buffer], { type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
                 }
-                if (downloadBlob) {
+                if (downloadBlob && typeof _fsSave === 'function') {
+                    _fsSave(downloadBlob, 'khaosat-updated.xlsx');
+                } else if (downloadBlob) {
                     const url = URL.createObjectURL(downloadBlob);
                     const a = document.createElement('a'); a.style.display='none'; a.href=url; a.download='khaosat-updated.xlsx';
                     document.body.appendChild(a); a.click();
@@ -9649,7 +9654,7 @@
                     const ws = XLSX.utils.aoa_to_sheet([header, ...newMarkerRows.map(r=>Array.isArray(r)?[...r]:[])]);
                     attachImagesToWorksheet(ws, newMarkerRows);
                     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Sheet1');
-                    XLSX.writeFile(wb, 'khaosat-updated.xlsx');
+                    (typeof _fsSaveXlsx === 'function' ? _fsSaveXlsx(wb, 'khaosat-updated.xlsx') : XLSX.writeFile(wb, 'khaosat-updated.xlsx'));
                 }
                 displayError('File dữ liệu đã được tải xuống.');
             } catch (error) {
@@ -12020,6 +12025,7 @@
         async function _saveWorkbook(wb, filename) {
             const buffer = await wb.xlsx.writeBuffer();
             const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+            if (typeof _fsSave === 'function') { await _fsSave(blob, filename); return; }
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url; a.download = filename;
@@ -12756,7 +12762,7 @@
             XLSX.utils.book_append_sheet(wb, ws2, 'Tổng hợp');
 
             const stamp = now.toISOString().replace(/[:.]/g, '-').substring(0, 16);
-            XLSX.writeFile(wb, `bao-cao-su-co-${stamp}.xlsx`);
+            (typeof _fsSaveXlsx === 'function' ? _fsSaveXlsx(wb, `bao-cao-su-co-${stamp}.xlsx`) : XLSX.writeFile(wb, `bao-cao-su-co-${stamp}.xlsx`));
             return true;
         }
 
@@ -12789,8 +12795,8 @@
             const stamp = now.toISOString().replace(/[:.]/g, '-').substring(0, 16);
             a.href = url;
             a.download = `bao-cao-su-co-${stamp}.csv`;
-            document.body.appendChild(a);
-            a.click();
+            if (typeof _fsSave === 'function') { _fsSave(blob, a.download); }
+            else { document.body.appendChild(a); a.click(); }
             setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 100);
             return true;
         }
@@ -12953,8 +12959,8 @@
                 const stamp = now.toISOString().replace(/[:.]/g, '-').substring(0, 16);
                 a.href = url;
                 a.download = `bao-cao-su-co-${stamp}.xlsx`;
-                document.body.appendChild(a);
-                a.click();
+                if (typeof _fsSave === 'function') { _fsSave(blob, a.download); }
+                else { document.body.appendChild(a); a.click(); }
                 setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 100);
 
                 displayInfo(`✅ Đã xuất ${rows.length} sự cố ra file Excel`);

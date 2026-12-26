@@ -214,7 +214,7 @@
                 XLSX.utils.book_append_sheet(wb, ws, 'DuLieu');
                 const sheetLabel = (typeof currentSheet !== 'undefined' && currentSheet && currentSheet !== 'DanhSachTru') ? '_' + currentSheet : '';
                 const fname = 'dulieu_chinh_sua' + sheetLabel + '_' + new Date().toISOString().slice(0,10) + '.xlsx';
-                XLSX.writeFile(wb, fname);
+                (typeof _fsSaveXlsx === 'function' ? _fsSaveXlsx(wb, fname) : XLSX.writeFile(wb, fname));
                 displayInfo('Đã tải Excel. Chỉnh sửa xong thì dùng nút 📤 Cập nhật Excel.');
             } catch(e) {
                 displayError('Lỗi tạo Excel: ' + e.message);

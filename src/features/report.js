@@ -245,6 +245,7 @@
 
                 const buffer = await wb.xlsx.writeBuffer();
                 const blob = new Blob([buffer], { type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+                if (typeof _fsSave === 'function') { _fsSave(blob, fileName); displayError(`Đã xuất báo cáo: ${fileName} (${rows.length} trụ)`); return; }
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement('a'); a.style.display='none'; a.href=url; a.download=fileName;
                 document.body.appendChild(a); a.click();
@@ -265,7 +266,7 @@
                 const ws = XLSX.utils.aoa_to_sheet([header,...dataRows]);
                 const wbx = XLSX.utils.book_new();
                 XLSX.utils.book_append_sheet(wbx, ws, 'Chi tiết');
-                XLSX.writeFile(wbx, fileName);
+                (typeof _fsSaveXlsx === 'function' ? _fsSaveXlsx(wbx, fileName) : XLSX.writeFile(wbx, fileName));
                 displayError(`Đã xuất báo cáo: ${fileName} (${rows.length} trụ)`);
             }
         }

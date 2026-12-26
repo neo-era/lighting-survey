@@ -949,8 +949,7 @@
             .marker-popup-card { max-width: 92vw; font-size: 13px; }
             /* Bottom action bar: 1 hàng, scroll ngang nếu tràn */
             #bottomActionBar { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; }
-            /* Ẩn nút ít dùng trên mobile */
-            #btnExportCad { display: none !important; }
+            /* v226: hiện lại nút Xuất CAD trên điện thoại (đã lưu được file trên iPhone) */
         }
     
 
@@ -1250,3 +1249,15 @@ body.ua-open{overflow:hidden}
 #appSettingsModal .as-btn { min-height: 42px; border-radius: 10px; font-size: 14px; font-weight: 700; padding: 0 16px; cursor: pointer; border: 1.5px solid var(--border); }
 #appSettingsModal .as-btn.ghost { background: transparent; color: var(--text); }
 #appSettingsModal .as-btn.primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+
+/* v226 — thẻ "File đã sẵn sàng" (iPhone: lưu qua bảng Chia sẻ) */
+#fileSaveSheet { position: fixed; left: 10px; right: 10px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); z-index: 10050;
+    max-width: 440px; margin: 0 auto; background: var(--inverse-bg); color: var(--inverse-fg);
+    border-radius: 14px; padding: 12px 14px; box-shadow: 0 8px 28px rgba(0,0,0,.35); font-size: 14px; }
+#fileSaveSheet .fs-title { font-weight: 700; font-size: 15px; }
+#fileSaveSheet .fs-name { margin-top: 2px; word-break: break-all; }
+#fileSaveSheet .fs-hint { margin-top: 4px; font-size: 12px; color: var(--inverse-muted); }
+#fileSaveSheet .fs-row { display: flex; gap: 8px; margin-top: 10px; }
+#fileSaveSheet .fs-btn { flex: 1; min-height: 44px; border-radius: 10px; border: 1px solid rgba(255,255,255,.25);
+    background: transparent; color: var(--inverse-fg); font-size: 14px; font-weight: 600; }
+#fileSaveSheet .fs-primary { flex: 1.6; background: #2563eb; border-color: #2563eb; color: #fff; }

@@ -3779,6 +3779,7 @@
 
         // Save Blob as file
         function _saveBlob(blob, filename) {
+            if (typeof _fsSave === 'function') { _fsSave(blob, filename); return; }   // v226: iPhone dùng bảng Chia sẻ
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
