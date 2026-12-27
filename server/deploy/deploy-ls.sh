@@ -121,7 +121,7 @@ blk = '''https://khaosat.lavipco.com:8443 {
 s = re.sub(r'https://khaosat\.lavipco\.com:8443 \{.*?\n\}\n', blk, s, flags=re.S)
 open(p, 'w').write(s)
 PY
-docker run --rm -v "$B/caddy:/etc/caddy:ro" caddy:2 caddy validate --config /etc/caddy/Caddyfile 2>&1 | tail -1
+docker run --rm -v "$B/caddy:/etc/caddy:ro" "$(grep -oE 'caddy:2@sha256:[0-9a-f]{64}' $B/compose.yml | head -1)" caddy validate --config /etc/caddy/Caddyfile 2>&1 | tail -1
 
 echo "== khởi động"
 docker compose -p lvp-apps up -d --remove-orphans 2>&1 | grep -v -E 'Running|Pulling' || true
