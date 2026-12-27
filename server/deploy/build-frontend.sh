@@ -9,6 +9,12 @@ F="$OUT.tmp/index.html"
 grep -q "const KHAOSAT_GAS_URL = 'https://script.google.com" "$F"
 sed -i "s#const KHAOSAT_GAS_URL = 'https://script.google.com[^']*'#const KHAOSAT_GAS_URL = '/api/gas'#" "$F"
 sed -i '0,/<head>/s##<head>\n    <script src="ls-shim.js"></script>#' "$F"
+# Service worker: /api/* luôn lấy mới (trước đây CSV/GAS ở tên miền Google nên SW bỏ qua; nay cùng tên miền
+# mà rơi vào nhánh cache-first cuối → đọc CSV cũ sau khi lưu)
+SW="$OUT.tmp/sw.js"
+grep -q "if (url.includes('docs.google.com') || url.includes('script.google.com')) {" "$SW"
+sed -i "s#if (url.includes('docs.google.com') || url.includes('script.google.com')) {#if (url.includes('docs.google.com') || url.includes('script.google.com') || new URL(url).pathname.startsWith('/api/')) {#" "$SW"
+grep -q "pathname.startsWith('/api/')" "$SW"
 BANNER=''
 if [ "$MODE" = trial ]; then
   BANNER='<div id="lsTrialBanner" style="position:fixed;left:0;right:0;bottom:0;z-index:100000;background:#b91c1c;color:#fff;font:600 13px system-ui;text-align:center;padding:4px 8px;pointer-events:none">BẢN THỬ — dữ liệu không lưu thật (máy chủ LAVIPCO)</div>'
