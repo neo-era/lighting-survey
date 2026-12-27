@@ -8,7 +8,7 @@
 #         để đẩy ngược về Sheet (batch_import / cập nhật từ Excel) TRƯỚC khi mở ghi lại Apps Script.
 set -euo pipefail
 B=${LVP_BASE:-/opt/lvp-apps}; CF=$B/caddy/Caddyfile
-SITE=khaosat.lavipco.com; EXPORT=1; UNDO=0; SINCE_ARG=
+SITE=https://khaosat.lavipco.com:8443; EXPORT=1; UNDO=0; SINCE_ARG=
 # cùng digest với compose.yml (mục 10)
 CADDY_IMG=$(grep -oE -m1 'caddy:2@sha256:[0-9a-f]{64}' $B/compose.yml || true); [ -n "$CADDY_IMG" ] || { echo "compose.yml chưa ghim digest caddy — dừng"; exit 5; }
 while [ $# -gt 0 ]; do case "$1" in --site) SITE=$2; shift 2;; --no-export) EXPORT=0; shift;; --undo) UNDO=1; shift;; --since) SINCE_ARG=$2; shift 2;; *) echo "?? $1"; exit 2;; esac; done
@@ -41,7 +41,9 @@ while True:
         d -= 1
         if d == 0: break
     k += 1
-body = "{\n\t# ĐƯỜNG LÙI — về bản cũ GitHub Pages\n\tredir https://neo-era.github.io/lighting-survey{uri} 302\n}"
+# giữ các dòng "import …" của khối (vd chi_tls_alpn — chứng chỉ TLS-ALPN) để HTTPS vẫn chạy
+imports = [l.strip() for l in s[j + 1:k].splitlines() if l.strip().startswith('import ')]
+body = "{\n" + "".join("\t" + l + "\n" for l in imports) + "\t# ĐƯỜNG LÙI — về bản cũ GitHub Pages\n\tredir https://neo-era.github.io/lighting-survey{uri} 302\n}"
 open(p, 'w').write(s[:j] + body + s[k + 1:])
 PY
 validate_reload "$CF.bak-rollback-$TS-$SK"

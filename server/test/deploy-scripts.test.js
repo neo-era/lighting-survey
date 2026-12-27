@@ -13,7 +13,7 @@ function sandbox() {
   const bin = path.join(root, 'bin'); fs.mkdirSync(bin);
   const base = path.join(root, 'opt'); for (const d of ['secrets', 'caddy', 'apps']) fs.mkdirSync(path.join(base, d), { recursive: true });
   fs.writeFileSync(path.join(base, 'secrets', 'pg_apps_password'), 'x', { mode: 0o600 });
-  fs.writeFileSync(path.join(base, 'caddy', 'Caddyfile'), 'khaosat.lavipco.com {\n\treverse_proxy ls-api:3000\n}\n');
+  fs.writeFileSync(path.join(base, 'caddy', 'Caddyfile'), 'https://cstm.lavipco.com:8443 {\n\timport chi_tls_alpn\n\treverse_proxy cstm:3001\n}\n\nhttps://khaosat.lavipco.com:8443 {\n\timport chi_tls_alpn\n\thandle /api/* {\n\t\treverse_proxy ls-api:3000\n\t}\n}\n');
   fs.writeFileSync(path.join(base, 'compose.yml'), 'services:\n  caddy:\n    image: caddy:2@sha256:' + 'a'.repeat(64) + '\n');
   const log = path.join(root, 'docker.log');
   // docker giả: ghi lệnh; "run … -v <dir>:/o … /o/<tên>" tạo tệp tương ứng
@@ -58,7 +58,11 @@ test('D. rollback-khaosat.sh: có mốc → đổi Caddy bằng caddy đã ghim 
   const s = sandbox(); fs.writeFileSync(path.join(s.base, 'apps', 'ls-cutover-at'), '2027-01-05T22:00:00+07:00\n');
   const r = spawnSync('bash', [path.join(DEP, 'rollback-khaosat.sh')], { env: s.env, encoding: 'utf8' });
   assert.strictEqual(r.status, 0, r.stderr + r.stdout);
-  assert.match(fs.readFileSync(path.join(s.base, 'caddy', 'Caddyfile'), 'utf8'), /redir https:\/\/neo-era\.github\.io\/lighting-survey\{uri\} 302/);
+  const cf = fs.readFileSync(path.join(s.base, 'caddy', 'Caddyfile'), 'utf8');
+  // khối khaosat (đúng tiêu đề thật https://…:8443) → 302, giữ import TLS; khối khác (cstm) không đổi
+  assert.match(cf, /https:\/\/khaosat\.lavipco\.com:8443 \{\n\timport chi_tls_alpn\n\t# ĐƯỜNG LÙI[^\n]*\n\tredir https:\/\/neo-era\.github\.io\/lighting-survey\{uri\} 302\n\}/);
+  assert.match(cf, /https:\/\/cstm\.lavipco\.com:8443 \{\n\timport chi_tls_alpn\n\treverse_proxy cstm:3001\n\}/);
+  assert.ok(!/ls-api:3000/.test(cf));
   const log = fs.readFileSync(s.log, 'utf8');
   assert.match(log, /caddy:2@sha256:a{64} caddy validate/);
   assert.match(log, /export-changes\.js --since 2027-01-05T22:00:00\+07:00/);
