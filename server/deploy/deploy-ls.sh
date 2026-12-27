@@ -65,6 +65,8 @@ s = s.replace('\nsecrets:\n', '\n' + svc + 'secrets:\n', 1)
 for name in ['ls_database_url', 'ls_auth_hmac_key', 'ls_password_pepper']:
     if name + ':' not in s.split('\nsecrets:\n', 1)[1]:
         s = s.replace('\nsecrets:\n', '\nsecrets:\n  %s: { file: ./secrets/%s }\n' % (name, name), 1)
+if 'lvp-egress' not in s:
+    s = s.replace('  egress: {}', '  egress: { driver_opts: { com.docker.network.bridge.name: lvp-egress } }', 1)
 if 'ls_images: {}' not in s:
     s = s.replace('pg_apps: {} }', 'pg_apps: {}, ls_images: {}, ls_files: {} }', 1)
 if '"ls_images:/srv/img:ro"' not in s:
