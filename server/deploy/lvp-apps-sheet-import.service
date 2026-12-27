@@ -1,0 +1,12 @@
+[Unit]
+Description=Lighting Survey — nhập bổ sung một chiều Google Sheet (bản cũ) → máy chủ (chỉ thêm dòng ID mới)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=lvpadmin
+WorkingDirectory=/opt/lvp-apps
+# flock: không chạy chồng; mã thoát của job (0 / 4 ô-CSV lỗi / 6 mất cột ID-Sheet trống) đi thẳng ra systemd → `systemctl --failed`
+ExecStart=/usr/bin/flock -n /tmp/lvp-sheet-import.lock /usr/bin/docker compose -p lvp-apps --profile job run --rm -T sheet-import
+TimeoutStartSec=600

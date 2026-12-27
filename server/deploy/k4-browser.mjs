@@ -22,7 +22,19 @@ page.on('dialog', d => d.accept());
 await page.goto(U + '/', { waitUntil: 'domcontentloaded', timeout: 60000 });
 await page.waitForFunction(() => typeof switchDistrict === 'function' && typeof map !== 'undefined' && map, null, { timeout: 60000 });
 await page.waitForTimeout(4000);
-out.steps.trialBanner = await page.evaluate(() => !!document.getElementById('lsTrialBanner'));
+out.steps.banner = await page.evaluate(() => ({ thu: !!document.getElementById('lsTrialBanner'), songSong: (document.getElementById('lsServerNote') || {}).textContent || '' }));
+// ID do bản mới sinh: M- + UUID
+out.steps.newId = await page.evaluate(() => typeof generateId === 'function' ? generateId() : '(không có generateId)');
+// màn hình "Dữ liệu từ bản cũ cần xem" (tài khoản thử là admin)
+out.steps.xungDot = await page.evaluate(async () => {
+  for (let i = 0; i < 20 && !document.getElementById('btnSheetXungDot'); i++) await new Promise(r => setTimeout(r, 500));
+  const btn = !!document.getElementById('btnSheetXungDot');
+  openSheetXungDot();
+  for (let i = 0; i < 20 && /Đang tải/.test((document.getElementById('xdList') || {}).textContent || 'Đang tải'); i++) await new Promise(r => setTimeout(r, 500));
+  const t = (document.getElementById('xdList') || {}).textContent || '';
+  document.getElementById('xdOverlay').style.display = 'none';
+  return { nut: btn, noiDung: t.slice(0, 80), soMuc: document.querySelectorAll('#xdList .xd-it').length };
+});
 
 // 1. tải bản đồ 1 địa bàn
 await page.evaluate(() => switchDistrict('Hung'));

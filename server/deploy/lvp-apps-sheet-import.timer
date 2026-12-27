@@ -1,0 +1,10 @@
+[Unit]
+Description=Lighting Survey — nhập bổ sung Sheet → máy chủ mỗi 5 phút
+
+[Timer]
+OnCalendar=*:0/5
+RandomizedDelaySec=20
+Persistent=false
+
+[Install]
+WantedBy=timers.target

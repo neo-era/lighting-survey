@@ -49,17 +49,17 @@ test('B. backup.sh (NAS) từ chối khi NAS chưa gắn', () => {
   assert.strictEqual(r.status, 3); assert.match(r.stderr, /NAS chua gan/);
 });
 
-test('C. rollback-khaosat.sh: thiếu tệp mốc → dừng, KHÔNG đổi Caddy, KHÔNG xuất toàn bộ', () => {
+test('C. rollback --export (chuyển hẳn): thiếu tệp mốc → dừng, KHÔNG đổi Caddy, KHÔNG xuất toàn bộ', () => {
   const s = sandbox(); const cf = path.join(s.base, 'caddy', 'Caddyfile'); const before = fs.readFileSync(cf, 'utf8');
-  const r = spawnSync('bash', [path.join(DEP, 'rollback-khaosat.sh')], { env: s.env, encoding: 'utf8' });
+  const r = spawnSync('bash', [path.join(DEP, 'rollback-khaosat.sh'), '--export'], { env: s.env, encoding: 'utf8' });
   assert.strictEqual(r.status, 6, r.stderr + r.stdout); assert.match(r.stderr, /THIẾU tệp mốc/);
   assert.strictEqual(fs.readFileSync(cf, 'utf8'), before);
   assert.ok(!fs.existsSync(s.log) || !/export-changes/.test(fs.readFileSync(s.log, 'utf8')));
 });
 
-test('D. rollback-khaosat.sh: có mốc → đổi Caddy bằng caddy đã ghim digest + xuất từ đúng mốc', () => {
+test('D. rollback --export: có mốc → đổi Caddy bằng caddy đã ghim digest + xuất từ đúng mốc', () => {
   const s = sandbox(); fs.writeFileSync(path.join(s.base, 'apps', 'ls-cutover-at'), '2027-01-05T22:00:00+07:00\n');
-  const r = spawnSync('bash', [path.join(DEP, 'rollback-khaosat.sh')], { env: s.env, encoding: 'utf8' });
+  const r = spawnSync('bash', [path.join(DEP, 'rollback-khaosat.sh'), '--export'], { env: s.env, encoding: 'utf8' });
   assert.strictEqual(r.status, 0, r.stderr + r.stdout);
   const cf = fs.readFileSync(path.join(s.base, 'caddy', 'Caddyfile'), 'utf8');
   // khối khaosat (đúng tiêu đề thật https://…:8443) → 302, giữ import TLS; khối khác (cstm) không đổi
@@ -76,4 +76,15 @@ test('E. rollback-khaosat.sh: compose chưa ghim digest caddy → dừng', () =>
   fs.writeFileSync(path.join(s.base, 'apps', 'ls-cutover-at'), '2027-01-05T22:00:00+07:00');
   const r = spawnSync('bash', [path.join(DEP, 'rollback-khaosat.sh')], { env: s.env, encoding: 'utf8' });
   assert.strictEqual(r.status, 5);
+});
+
+test('F. rollback mặc định (song song): chỉ đổi Caddy → 302, không cần mốc, không xuất gì; --undo trả lại', () => {
+  const s = sandbox(); const cf = path.join(s.base, 'caddy', 'Caddyfile'); const before = fs.readFileSync(cf, 'utf8');
+  const r = spawnSync('bash', [path.join(DEP, 'rollback-khaosat.sh')], { env: s.env, encoding: 'utf8' });
+  assert.strictEqual(r.status, 0, r.stderr + r.stdout);
+  assert.match(fs.readFileSync(cf, 'utf8'), /https:\/\/khaosat\.lavipco\.com:8443 \{\n\timport chi_tls_alpn\n\t# ĐƯỜNG LÙI[^\n]*\n\tredir https:\/\/neo-era\.github\.io\/lighting-survey\{uri\} 302\n\}/);
+  assert.ok(!/export-changes/.test(fs.readFileSync(s.log, 'utf8')));
+  const u = spawnSync('bash', [path.join(DEP, 'rollback-khaosat.sh'), '--undo'], { env: s.env, encoding: 'utf8' });
+  assert.strictEqual(u.status, 0, u.stderr + u.stdout);
+  assert.strictEqual(fs.readFileSync(cf, 'utf8'), before);
 });

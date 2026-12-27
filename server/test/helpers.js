@@ -55,6 +55,7 @@ async function startServer(dbName, books, opts = {}) {
   for (const b of books || fixtureBooks()) await db.insertBook(c, b, true);
   c.release(); await pool.end();
   process.env.GAS_LOG = '0';
+  process.env.SHEET_SYNC_KEY = 'k-test-sync';
   process.env.AUTH_MODE = opts.authMode === undefined ? 'on' : opts.authMode;
   process.env.IMAGE_DIR = path.join('/tmp', dbName + '-img');
   process.env.FILE_DIR = path.join('/tmp', dbName + '-files');

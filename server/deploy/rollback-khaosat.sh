@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# ĐƯỜNG LÙI khaosat.lavipco.com → bản cũ GitHub Pages (Apps Script + Sheet).
-#   rollback-khaosat.sh                      : làm thật cho khaosat (CẦN anh Lâm duyệt)
-#   rollback-khaosat.sh --site ADDR --no-export : chỉ đổi khối Caddy ADDR (dùng để đo trên khối thử)
-#   rollback-khaosat.sh --undo [--site ADDR] : trả khối Caddy về như trước lần lùi gần nhất
-# Bước 1 (≤ 5 phút): Caddy trả 302 → https://neo-era.github.io/lighting-survey{uri} (giữ ?view=&m=).
-# Bước 2: xuất thay đổi kể từ mốc chuyển (/opt/lvp-apps/apps/ls-cutover-at) → /opt/lvp-apps/rollback/<giờ>/
-#         để đẩy ngược về Sheet (batch_import / cập nhật từ Excel) TRƯỚC khi mở ghi lại Apps Script.
+# ĐƯỜNG LÙI khaosat.lavipco.com. Mặc định đang CHẠY SONG SONG: bản cũ (GitHub Pages + Sheet) vẫn chạy nguyên,
+# nên quay lui CHỈ LÀ tắt khối Caddy của khaosat → 302 về link cũ (≤ 5 phút). Dữ liệu máy chủ giữ nguyên.
+#   rollback-khaosat.sh                       : khaosat → 302 https://neo-era.github.io/lighting-survey{uri}
+#   rollback-khaosat.sh --undo                : bật lại bản máy chủ (trả khối Caddy như trước lần lùi gần nhất)
+#   rollback-khaosat.sh --site ADDR           : làm trên khối khác (đo thử)
+#   rollback-khaosat.sh --export [--since ISO]: CHỈ dùng trong phương án CHUYỂN HẲN (CHUYEN-HAN-du-phong.md):
+#        thêm bước xuất thay đổi kể từ tệp mốc apps/ls-cutover-at (từ chối nếu thiếu mốc).
 set -euo pipefail
 B=${LVP_BASE:-/opt/lvp-apps}; CF=$B/caddy/Caddyfile
-SITE=https://khaosat.lavipco.com:8443; EXPORT=1; UNDO=0; SINCE_ARG=
+SITE=https://khaosat.lavipco.com:8443; EXPORT=0; UNDO=0; SINCE_ARG=
 # cùng digest với compose.yml (mục 10)
 CADDY_IMG=$(grep -oE -m1 'caddy:2@sha256:[0-9a-f]{64}' $B/compose.yml || true); [ -n "$CADDY_IMG" ] || { echo "compose.yml chưa ghim digest caddy — dừng"; exit 5; }
-while [ $# -gt 0 ]; do case "$1" in --site) SITE=$2; shift 2;; --no-export) EXPORT=0; shift;; --undo) UNDO=1; shift;; --since) SINCE_ARG=$2; shift 2;; *) echo "?? $1"; exit 2;; esac; done
+while [ $# -gt 0 ]; do case "$1" in --site) SITE=$2; shift 2;; --no-export) EXPORT=0; shift;; --export) EXPORT=1; shift;; --undo) UNDO=1; shift;; --since) SINCE_ARG=$2; shift 2;; *) echo "?? $1"; exit 2;; esac; done
 TS=$(date +%Y%m%d-%H%M%S); t0=$(date +%s.%N); SK=${SITE//[^A-Za-z0-9.]/_}
 validate_reload() {
   docker run --rm -v "$B/caddy:/etc/caddy:ro" "$CADDY_IMG" caddy validate --config /etc/caddy/Caddyfile >/dev/null 2>&1 || { echo "Caddyfile LỖI — trả lại bản trước"; cp "$1" "$CF"; exit 4; }

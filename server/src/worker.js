@@ -65,7 +65,7 @@ const rt = {
     const ops = [];
     for (const b of this.books.values()) {
       for (const o of b.takeOps()) {
-        if (o.t === 'row') ops.push({ t: 'row', book: b.id, gid: o.gid, r: o.r, v: o.v.map(codec.encCell) });
+        if (o.t === 'row') ops.push({ t: 'row', book: b.id, gid: o.gid, r: o.r, v: o.v.map(codec.encCell), src: o.src });
         else if (o.t === 'meta') { const s = b.sheetByGid(o.gid); if (s) ops.push({ t: 'sheet', book: b.id, meta: s.meta() }); }
         else ops.push({ ...o, book: b.id });
       }
@@ -117,15 +117,79 @@ function init() {
 
 // ── Nạp mã GAS: bọc trong 1 hàm → mỗi lần gọi là bộ biến toàn cục mới ──
 const SVC_NAMES = ['SpreadsheetApp', 'DriveApp', 'PropertiesService', 'CacheService', 'LockService', 'Utilities', 'MailApp', 'GmailApp', 'UrlFetchApp', 'Session', 'ScriptApp', 'ContentService', 'HtmlService', 'Logger', '__override'];
-const gasSrc = fs.readFileSync(gasFile, 'utf8');
+// Chạy song song với bản cũ: ID do bản mới sinh = "M-" + UUID, không bao giờ trùng ID của Sheet (SC_001, BT_2026_005…).
+// Vá đúng chỗ sinh ID trong gas-khaosat.js; mỗi mẫu phải khớp ĐÚNG 1 lần, không thì dừng (GAS đã đổi → xem lại).
+const ID_PATCHES = [
+  ["var scId = 'SC_' + String(n).padStart(3, '0');", 'var scId = __override.newId();'],
+  ["var id = 'BT_' + year + '_' + nextNum;", 'var id = __override.newId();'],
+  ["var id = 'NV_' + year + '_' + nextNum;", 'var id = __override.newId();'],
+  ['        } else {\n          appendRow(sheet, headers, hIdx, data);\n        }', "        } else {\n          if (!String(data.id || '').trim()) data.id = __override.newId();\n          appendRow(sheet, headers, hIdx, data);\n        }"]
+];
+function patchGas(src) {
+  for (const [a, b] of ID_PATCHES) {
+    const n = src.split(a).length - 1;
+    if (n !== 1) throw new Error('Vá sinh ID: mẫu khớp ' + n + ' lần (cần 1): ' + a.slice(0, 60));
+    src = src.replace(a, () => b);
+  }
+  return src;
+}
+const gasSrc = patchGas(fs.readFileSync(gasFile, 'utf8'));
 const overrideSrc = `
 ;handleImageUpload = __override.handleImageUpload(jsonResponse);
+// "Dữ liệu từ bản cũ cần xem" (bảng sheet_xung_dot) — chỉ quản trị viên
+var __doPostOrig = doPost;
+doPost = function (e) {
+  var d = null; try { d = JSON.parse(e.postData.contents); } catch (x) {}
+  if (d && (d.action === 'list_sheet_xung_dot' || d.action === 'resolve_sheet_xung_dot')) return __xdHandle(d);
+  return __doPostOrig(e);
+};
+function __xdHandle(d) {
+  var c = _authCtx(d);
+  if (c.tokenState !== 'valid' || !c.user) return jsonResponse({ status: 'auth_required', message: 'Cần đăng nhập.' });
+  if (c.user.state !== 'hoat_dong' || (c.user.perms || []).indexOf('quan_tri') < 0) return jsonResponse({ status: 'forbidden', message: 'Chỉ quản trị viên xem/xử lý dữ liệu từ bản cũ.' });
+  if (d.action === 'list_sheet_xung_dot') return jsonResponse({ status: 'ok', items: __override.xdList(!!d.all) });
+  var it = __override.xdGet(Number(d.stt));
+  if (!it) return jsonResponse({ status: 'error', message: 'Không tìm thấy mục ' + d.stt });
+  if (it.trang_thai !== 'cho') return jsonResponse({ status: 'error', message: 'Mục này đã được xử lý (' + it.trang_thai + ').' });
+  var choice = String(d.choice || '');
+  if (choice !== 'lay_sheet' && choice !== 'giu_may_chu') return jsonResponse({ status: 'error', message: 'Lựa chọn không hợp lệ' });
+  if (choice === 'lay_sheet') {
+    var parts = String(it.bang).split('/'), tab = parts.pop();
+    var ss = parts.length ? SpreadsheetApp.openById(__override.bookIdByName(parts.join('/'))) : SpreadsheetApp.getActiveSpreadsheet();
+    var sh = ss.getSheetByName(tab);
+    if (!sh) return jsonResponse({ status: 'error', message: 'Không còn tab ' + tab });
+    var vals = __override.typeRow(ss.getId(), tab, it.dong_sheet || []);
+    var last = sh.getLastRow(), rowNum = -1;
+    if (it.dong_may_chu && last >= 2) {
+      var ids = sh.getRange(2, 1, last - 1, 1).getValues();
+      for (var i = 0; i < ids.length; i++) if (String(ids[i][0]).trim() === String(it.id)) { rowNum = i + 2; break; }
+    }
+    if (rowNum < 0) rowNum = last + 1;
+    __override.markSheet(ss.getId(), true);
+    try {
+      if (vals.length) sh.getRange(rowNum, 1, 1, vals.length).setValues([vals]);
+      var lc = sh.getLastColumn();
+      if (lc > vals.length) sh.getRange(rowNum, vals.length + 1, 1, lc - vals.length).clearContent();
+    } finally { __override.markSheet(ss.getId(), false); }
+  }
+  __override.xdResolve(it.stt, choice, c.user.username);
+  _logToHistory({ loaiThaoTac: 'xung_dot_' + choice, id: String(it.id), tenTru: String((it.dong_sheet || [])[1] || ''),
+    nguoiThucHien: c.user.username, chiTiet: JSON.stringify({ bang: it.bang, stt: it.stt }) });
+  return jsonResponse({ status: 'ok', stt: it.stt, choice: choice });
+}
 function __get(n) { return eval(n); }
 return __get;`;
 // eslint-disable-next-line no-new-func
 const gasFactory = new Function(...SVC_NAMES, gasSrc + overrideSrc);
 
 const override = {
+  newId: () => 'M-' + crypto.randomUUID(),
+  xdList: all => call('xdList', { all: !!all }).items,
+  xdGet: stt => (call('xdList', { all: true }).items || []).find(x => Number(x.stt) === stt) || null,
+  xdResolve: (stt, choice, by) => { rt.pending.push({ t: 'xungdot_resolve', stt, choice, by }); },
+  bookIdByName: name => { for (const b of rt.books.values()) if (b.live && b.name === name) return b.id; throw new Error('Không có bảng tính ' + name); },
+  markSheet: (bookId, on) => { const b = rt.book(bookId); if (b) b._src = on ? 'sheet' : null; },
+  typeRow: (bookId, tab, disp) => { const b = rt.book(bookId); const s = b && b.sheet(tab); return typeDisplayRow(disp, s ? s.textCols : new Set()); },
   // Ảnh lưu trên máy chủ thay cho Drive — trả đường dẫn /img/<tệp>
   handleImageUpload: jsonResponse => function (imageBase64, soTru, ext) {
     try {
@@ -179,10 +243,11 @@ function handle(msg) {
       return outOf(r);
     }
     if (msg.kind === 'csv') return csv(msg);
+    if (msg.kind === 'sheetSync') return sheetSync(msg);
     if (msg.kind === 'triggers') return { body: JSON.stringify(rt.triggers()), type: 'application/json' };
     if (msg.kind === 'sheetList') {
       const out = [];
-      for (const b of rt.books.values()) if (b.live) for (const s of b.sheets) out.push({ book: b.id, gid: s.gid, name: s.name, rows: s.lastRow() });
+      for (const b of rt.books.values()) if (b.live) for (const s of b.sheets) out.push({ book: b.id, bookName: b.name, gid: s.gid, name: s.name, rows: s.lastRow() });
       return { body: JSON.stringify(out), type: 'application/json' };
     }
     throw new Error('Yêu cầu không hợp lệ');
@@ -193,6 +258,64 @@ function handle(msg) {
     if (rt.needReload) { try { init(); } catch (e3) { console.error('nạp lại lỗi', e3.message); } }
     return { error: String(e && e.stack || e) };
   }
+}
+
+// ── NHẬP BỔ SUNG một chiều Sheet (bản cũ) → máy chủ. CHỈ THÊM dòng có ID mới (nguon='sheet');
+// không xoá, không ghi đè; dòng đã có mà Sheet khác đi / dòng không ID → sheet_xung_dot.
+// Lỗi (code 4: CSV/ô sai, tiêu đề khác; 6: Sheet mất cột ID / Sheet trống) → KHÔNG đổi gì ở tab đó.
+const disp = v => { const d = codec.decCell(v); return d === '' || d === null || d === undefined ? '' : String(codec.displayCell(d)); };
+const trimTail = a => { const x = a.slice(); while (x.length && (x[x.length - 1] === '' || x[x.length - 1] === null || x[x.length - 1] === undefined)) x.pop(); return x; };
+function typeDisplayRow(row, textCols) { return trimTail(row.map(v => String(v === null || v === undefined ? '' : v))).map((v, j) => textCols.has(j + 1) ? v : codec.inferCell(v)); }
+const keyIdx = h => h.findIndex(x => String(x || '').trim().toLowerCase() === 'id');
+function sheetSync({ book, tab, csv, style, label }) {
+  const R = (code, status, extra) => ({ body: JSON.stringify({ tab, code, status, ...extra }), type: 'application/json' });
+  const b = rt.book(book || MAIN_ID());
+  if (!b) return R(4, 'error', { message: 'Không có bảng tính ' + book });
+  const s = b.sheet(tab);
+  if (!s) return R(0, 'skip', { message: 'Tab chưa có ở máy chủ — cần nạp lần đầu (import-sheet)' });
+  const text = String(csv || '');
+  const rows = codec.parseCsv(text).map(trimTail);
+  // CSV đọc vào phải dựng lại trùng từng byte → hiểu đúng từng ô
+  const tmp = new Book({ id: 'x', name: 'x', sheets: [{ gid: 1, name: 'x', rows }] });
+  const back = style === 'gviz' ? codec.renderGvizCsv(tmp.sheets[0]) : codec.renderPubCsv(tmp.sheets[0]);
+  if (back !== text.replace(style === 'gviz' ? /\n+$/ : /(\r\n)+$/, '')) return R(4, 'error', { message: 'CSV không dựng lại trùng byte — không nhập' });
+  while (rows.length && !rows[rows.length - 1].length) rows.pop();
+  if (!rows.length) return R(6, 'error', { message: 'Sheet trống — không đổi gì' });
+  const hS = rows[0].map(String), hM = trimTail((s.rows[0] || []).map(disp));
+  const kM = keyIdx(hM);
+  if (kM < 0) return R(0, 'no_id', { message: 'Tab không có cột ID — không nhập bổ sung (cần anh duyệt thêm cột ID trên Sheet)' });
+  const kS = keyIdx(hS);
+  if (kS < 0) return R(6, 'error', { message: 'Sheet mất cột ID — không đổi gì' });
+  if (JSON.stringify(trimTail(hS)) !== JSON.stringify(hM)) return R(4, 'error', { message: 'Tiêu đề cột trên Sheet khác máy chủ — không nhập', sheet: trimTail(hS), mayChu: hM });
+  const data = rows.slice(1).map((r, i) => ({ r, n: i + 2 })).filter(x => x.r.some(v => v !== ''));
+  const srvN = s.lastRow();
+  // "xoá trắng": Sheet hết dòng mà máy chủ còn dòng từng có trên Sheet (ID không phải "M-" do bản mới sinh)
+  let fromSheet = 0;
+  for (let i = 2; i <= srvN; i++) { const id = disp((s.rows[i - 1] || [])[kM]).trim(); if (id && !/^M-/.test(id)) fromSheet++; }
+  if (!data.length && fromSheet > 0) return R(6, 'error', { message: 'Sheet không còn dòng dữ liệu (bị xoá trắng?) — không đổi gì' });
+  const wide = data.filter(x => x.r.length > hM.length);
+  if (wide.length) return R(4, 'error', { message: 'Ô nằm ngoài cột tiêu đề ở dòng ' + wide.slice(0, 10).map(x => x.n).join(', ') });
+  // dòng máy chủ theo ID (giữ thứ tự để ghép ID trùng lần lượt)
+  const byId = new Map();
+  for (let i = 2; i <= srvN; i++) { const row = s.rows[i - 1] || []; const id = disp(row[kM]).trim(); if (!id) continue; (byId.get(id) || byId.set(id, []).get(id)).push(i); }
+  const used = new Map(), adds = [], xd = [], same = [];
+  const bang = label || (b.id === MAIN_ID() ? tab : b.name + '/' + tab);
+  for (const { r } of data) {
+    const id = String(r[kS] || '').trim();
+    if (!id) { xd.push({ id: '(trống)#' + crypto.createHash('sha1').update(JSON.stringify(r)).digest('hex').slice(0, 12), dongSheet: r, dongMayChu: null }); continue; }
+    const list = byId.get(id) || [], k = used.get(id) || 0; used.set(id, k + 1);
+    if (k < list.length) {
+      const srv = trimTail((s.rows[list[k] - 1] || []).map(disp));
+      if (JSON.stringify(srv) === JSON.stringify(r)) same.push(id); else xd.push({ id: k ? id + '#' + (k + 1) : id, dongSheet: r, dongMayChu: srv });
+    } else adds.push(r);
+  }
+  b._src = 'sheet';
+  try { for (const r of adds) s.appendRow(typeDisplayRow(r, s.textCols).map(codec.encCell)); } finally { b._src = null; }
+  for (const x of xd) rt.pending.push({ t: 'xungdot', bang, id: x.id, dongSheet: x.dongSheet, dongMayChu: x.dongMayChu, tieuDe: hM });
+  for (const id of same) rt.pending.push({ t: 'xungdot_del', bang, id });
+  rt.flush();
+  return R(0, 'ok', { added: adds.length, addedIds: adds.slice(0, 50).map(r => r[kS]), conflicts: xd.filter(x => x.dongMayChu).length,
+    emptyId: xd.filter(x => !x.dongMayChu).length, same: same.length, sheetRows: data.length });
 }
 
 // CSV giống Google: pub (theo gid) / gviz (theo tên tab)

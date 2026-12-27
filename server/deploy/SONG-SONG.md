@@ -1,0 +1,52 @@
+# Vận hành SONG SONG — khaosat.lavipco.com (bản máy chủ) + bản cũ (GitHub Pages + Google Sheet + Apps Script)
+
+**Trạng thái mặc định, lâu dài.** Bản cũ chạy nguyên như trước: không đóng băng, không chuyển hướng, không sửa Apps Script/Sheet.
+Chuyển hẳn chỉ khi anh Lâm ra lệnh → `CHUYEN-HAN-du-phong.md`.
+
+## Ai ghi vào đâu
+| | Bản cũ `neo-era.github.io/lighting-survey` | Bản mới `khaosat.lavipco.com` |
+|---|---|---|
+| Ghi | Google Sheet (Apps Script) | Postgres riêng (`lighting_survey`, bảng `ws_rows`) |
+| Đọc | Sheet | Postgres |
+| Dữ liệu bên kia | **không thấy** dòng nhập ở bản mới | thấy dòng bản cũ sau **≤ 5 phút** (+ độ trễ CSV công bố của Google, thường ≤ 5 phút) |
+| ID dòng mới | như cũ (`Q1_2026…`, `SC_001`, `BT_2026_005`…) | `M-` + UUID (không bao giờ trùng) |
+
+Cột trên máy chủ: `nguon` (`sheet` = nhập từ bản cũ, `app` = ghi ở bản mới), `nhap_luc`, `created_at`, `updated_at`; khoá `id_dong` = cột `ID`.
+Tra cứu: view `dong_du_lieu` (bang, ID, nguon, nhap_luc, …).
+
+## Job nhập bổ sung `sheet-import` (Sheet → máy chủ, một chiều)
+- Container riêng `sheet-import` (mạng `egress` + `apps`), chạy bởi `lvp-apps-sheet-import.timer` mỗi 5 phút. **ls-api không có mạng ra ngoài.**
+- Đọc Sheet bằng **CSV công bố** (theo gid; tab chưa công bố → gviz theo tên). Không bao giờ đọc TaiKhoan, LichSu, VaiTro, NhomNguoiDung, Setting, Phan quyen, ApiKeys.
+- **Chỉ thêm** dòng có ID chưa có (`nguon='sheet'`). **Không xoá, không ghi đè.** Dòng đã có mà Sheet khác đi / dòng không ID → bảng `sheet_xung_dot`.
+- Lỗi → tab đó **không đổi gì**, mã thoát: `4` (không đọc được / CSV không dựng lại trùng byte / ô ngoài cột / tiêu đề khác), `6` (Sheet mất cột ID / Sheet trống mà máy chủ còn dòng từ Sheet).
+- Ảnh Drive của dòng mới được tải về `/img/` ngay sau khi nhập.
+- Tab không có cột ID (hiện nay: `DiaBan`, `OffsetPresets` có `id` thường — vẫn dùng được; danh sách thật in ở mỗi lần chạy `no_id`): **không nhập bổ sung**, không tự thêm cột vào Sheet — cần anh duyệt.
+
+Kiểm:
+```bash
+systemctl list-timers lvp-apps-sheet-import.timer
+journalctl -u lvp-apps-sheet-import --since -1h | tail -20        # "sheet-import: N dòng mới, … mã 0"
+systemctl --failed | grep sheet-import                             # mã 4/6 → unit failed
+sudo systemctl start lvp-apps-sheet-import.service                 # chạy ngay 1 lần
+```
+⚠ **Khi anh khoá chia sẻ Sheet** (bỏ "ai có link cũng xem") CSV công bố/gviz sẽ không đọc được → chuyển job sang **Sheets API + service account**
+(`values.get` `UNFORMATTED_VALUE`, chia sẻ Sheet cho email service account quyền **Xem**; khoá JSON vào `secrets/ls_sheets_sa.json`).
+
+## "Dữ liệu từ bản cũ cần xem" (quản trị viên)
+☰ → mục **Bản máy chủ** → **Dữ liệu từ bản cũ cần xem** (số đỏ = số mục chờ). Mỗi mục so từng cột Máy chủ ↔ Sheet:
+- **Lấy theo Sheet**: ghi nội dung Sheet vào máy chủ (dòng không ID: thêm vào máy chủ).
+- **Giữ bản máy chủ**: bỏ qua thay đổi ở Sheet. Nếu Sheet sửa tiếp dòng đó → mở lại chờ xem.
+Mọi lựa chọn ghi nhật ký `LichSu` (`xung_dot_lay_sheet` / `xung_dot_giu_may_chu`).
+
+## Đường lùi (≤ 5 phút)
+`bash scripts/rollback-khaosat.sh` → khaosat trả 302 về link cũ (giữ đường dẫn + `?view=&m=`). Dữ liệu máy chủ giữ nguyên.
+Bật lại: `bash scripts/rollback-khaosat.sh --undo`. Dòng chỉ có ở máy chủ (`nguon='app'`) không tự sang Sheet — xem `dong_du_lieu`.
+
+## Ra ngoài của bản mới (ghi sổ)
+- ls-api: **không** mạng egress → không gọi Google (kiểm thêm ở mã: mọi URL Google bị từ chối), không gửi được SMTP, không `upload_to_github`.
+- Hẹn giờ GAS trên máy chủ **tắt** (SCHEDULER off) khi song song: báo cáo ngày/tháng vẫn do bản cũ gửi, tránh gửi 2 lần.
+- Muốn gửi thư từ bản mới: anh cấp App Password → mở `EGRESS_SMTP=1` + thêm ls-api vào egress có chặn tên miền Google (ghi sổ).
+
+## Tài khoản
+TaiKhoan/VaiTro/NhomNguoiDung chưa chép (chờ anh chọn cách an toàn + 2 khoá thật PASSWORD_PEPPER/AUTH_HMAC_KEY).
+Trong lúc chờ: chỉ có tài khoản thử `thu.maychu` (admin) → người dùng thật **chưa đăng nhập được bản mới**.

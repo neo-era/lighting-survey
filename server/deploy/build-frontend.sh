@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Dựng giao diện cho máy chủ từ repo (KHÔNG sửa repo): build-frontend.sh <repo> <thư-mục-ra> [trial]
+# Dựng giao diện cho máy chủ từ repo (KHÔNG sửa repo): build-frontend.sh <repo> <thư-mục-ra> [trial|parallel]
+#   parallel (mặc định khi chạy song song): dòng nhỏ "Bản máy chủ — dữ liệu nhập ở đây không hiện ở bản cũ"
+#   trial: băng rôn đỏ "BẢN THỬ" (chỉ dùng khi thử nghiệm, dữ liệu không thật)
 set -euo pipefail
 REPO=$1; OUT=$2; MODE=${3:-}
 rm -rf "$OUT.tmp"; mkdir -p "$OUT.tmp"
@@ -16,7 +18,9 @@ grep -q "if (url.includes('docs.google.com') || url.includes('script.google.com'
 sed -i "s#if (url.includes('docs.google.com') || url.includes('script.google.com')) {#if (url.includes('docs.google.com') || url.includes('script.google.com') || new URL(url).pathname.startsWith('/api/')) {#" "$SW"
 grep -q "pathname.startsWith('/api/')" "$SW"
 BANNER=''
-if [ "$MODE" = trial ]; then
+if [ "$MODE" = parallel ]; then
+  BANNER='<div id="lsServerNote" style="position:fixed;left:0;right:0;bottom:0;z-index:100000;background:rgba(15,23,42,.72);color:#fff;font:500 11px system-ui;text-align:center;padding:2px 6px;pointer-events:none">Bản máy chủ — dữ liệu nhập ở đây không hiện ở bản cũ</div>'
+elif [ "$MODE" = trial ]; then
   BANNER='<div id="lsTrialBanner" style="position:fixed;left:0;right:0;bottom:0;z-index:100000;background:#b91c1c;color:#fff;font:600 13px system-ui;text-align:center;padding:4px 8px;pointer-events:none">BẢN THỬ — dữ liệu không lưu thật (máy chủ LAVIPCO)</div>'
 fi
 python3 - "$F" "$BANNER" <<'PY'

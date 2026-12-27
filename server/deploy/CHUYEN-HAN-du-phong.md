@@ -1,4 +1,12 @@
-# Runbook cắt chuyển khaosat — Google Sheet + Apps Script → máy chủ LAVIPCO (Postgres)
+# PHƯƠNG ÁN DỰ PHÒNG — CHUYỂN HẲN khaosat (tắt ghi bản cũ) — CHỈ LÀM KHI ANH LÂM RA LỆNH
+
+> ⚠ **Mặc định hiện nay là CHẠY SONG SONG LÂU DÀI** (xem `SONG-SONG.md`): bản cũ GitHub Pages + Sheet + Apps Script chạy nguyên,
+> không đóng băng, không chuyển hướng. Tài liệu này chỉ dùng khi anh ra lệnh **chuyển hẳn**. Khi đó, thêm vào trước bước 2:
+> chạy job sheet-import lần cuối (`sudo systemctl start lvp-apps-sheet-import.service`), xử lý hết "Dữ liệu từ bản cũ cần xem",
+> rồi dừng job (`sudo systemctl disable --now lvp-apps-sheet-import.timer`). Bước 4 (nạp lại toàn bộ) thay bằng đối chiếu:
+> số dòng `nguon='sheet'` mỗi tab = số dòng có ID trên Sheet. Dòng `nguon='app'` (nhập ở bản mới) phải GIỮ — KHÔNG chạy `--replace`.
+
+# Runbook chuyển hẳn khaosat — Google Sheet + Apps Script → máy chủ LAVIPCO (Postgres)
 
 Theo `docs/design-migrate-server.md` (GĐ3–GĐ4). Chạy **ngoài giờ khảo sát** (gợi ý 21:00–23:00, không phải ngày có đoàn đi khảo sát).
 Mọi lệnh chạy trên `cstm-srv1` bằng user `lvpadmin`, thư mục `/opt/lvp-apps`. **Không đụng `/opt/cstm`.**
@@ -78,7 +86,7 @@ Kiểm:
 date -Is > apps/ls-cutover-at && cat apps/ls-cutover-at     # MỐC: mọi thay đổi trên máy chủ sau mốc này sẽ được đẩy ngược nếu quay lui
 chmod 644 apps/ls-cutover-at
 ```
-Đạt: tệp có 1 dòng ISO có múi `+07:00`. **Thiếu tệp này thì `rollback-khaosat.sh` từ chối chạy** (cố ý).
+Đạt: tệp có 1 dòng ISO có múi `+07:00`. **Thiếu tệp này thì `rollback-khaosat.sh --export` từ chối chạy** (cố ý).
 
 ## 4. Xuất lần cuối + nạp vào bảng thật ⏱ 15–25 phút
 
@@ -158,7 +166,7 @@ Anh báo nhóm Zalo đã xong.
 
 ```bash
 # 8.1 khaosat → 302 về bản cũ + xuất thay đổi kể từ apps/ls-cutover-at (từ chối nếu thiếu tệp mốc)
-bash scripts/rollback-khaosat.sh
+bash scripts/rollback-khaosat.sh --export
 TS=$(ls -t rollback | head -1); ls rollback/$TS            # changes.json + <tab>.upsert.csv / .delete.csv
 ```
 8.2 Nếu đã làm bước 7: `git revert` commit chuyển hướng trên `main` (Pages về bản cũ) — ⏸ anh duyệt push.

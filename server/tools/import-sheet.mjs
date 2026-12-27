@@ -108,7 +108,7 @@ try {
   const ex = await c.query('SELECT count(*)::int n FROM ws_rows WHERE book_id=$1', [bookId]);
   if (ex.rows[0].n && !args.replace) throw new Error('Book ' + bookId + ' đã có dữ liệu — nạp vào bảng rỗng (hoặc --replace cho bản thử)');
   if (args.replace) await c.query('DELETE FROM ws_books WHERE id=$1', [bookId]);
-  await db.insertBook(c, { id: bookId, name: bookName, sheets: sheets.map(s => ({ ...s, missing: undefined })) }, true);
+  await db.insertBook(c, { id: bookId, name: bookName, sheets: sheets.map(s => ({ ...s, missing: undefined })) }, true, { nguon: 'sheet' });   // dữ liệu bản cũ
   // đối chiếu: đọc lại trong cùng giao dịch
   for (const r of report) {
     if (!r.rows && r.rows !== 0) continue;

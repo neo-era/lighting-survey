@@ -8,6 +8,10 @@ const { Pool } = require('pg');
 const db = require('./db');
 const codec = require('./codec');
 
+// Tên miền Google mà ls-api không bao giờ được gọi (kiểm cả khi mạng egress còn mở)
+const GOOGLE_RX = /(^|\.)(google\.com|googleapis\.com|googleusercontent\.com|gstatic\.com|google\.com\.vn|goo\.gl|ggpht\.com|gvt1\.com)$/i;
+function isGoogleHost(url) { try { return GOOGLE_RX.test(new URL(url).hostname); } catch (e) { return false; } }
+
 function readSecret(name, def) {
   const f = process.env[name + '_FILE'];
   if (f && fs.existsSync(f)) return fs.readFileSync(f, 'utf8').trim();
@@ -44,8 +48,11 @@ async function createServer(opts = {}) {
       if (msg.op === 'loadState') out = { books: await db.loadLive(pool), drive: await db.loadDrive(pool), kv: await db.loadKv(pool) };
       else if (msg.op === 'loadBook') out = (await db.loadBook(pool, a.id)) || {};
       else if (msg.op === 'applyOps') { const fail = appState.failNextApply; appState.failNextApply = false; await db.applyOps(pool, a.ops, { failForTest: fail }); out = { ok: true }; }
+      else if (msg.op === 'xdList') out = { items: await db.listXungDot(pool, !!a.all) };
       else if (msg.op === 'fetch') {
         try {
+          // Bản máy chủ KHÔNG gọi Google (Sheet/Drive/Apps Script) — dữ liệu bản cũ chỉ vào qua job sheet-import
+          if (isGoogleHost(a.url)) throw new Error('Bản máy chủ không gọi Google (' + new URL(a.url).hostname + ')');
           const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 60000);
           const r = await (opts.fetch || fetch)(a.url, { method: a.method, headers: a.headers, body: a.body, redirect: a.follow ? 'follow' : 'manual', signal: ctl.signal });
           clearTimeout(t);
@@ -156,6 +163,21 @@ async function createServer(opts = {}) {
     return reply(rep, await run({ kind: 'csv', ...q, pub: true }));
   });
   app.get('/api/csv/:tab', async (req, rep) => reply(rep, await run({ kind: 'csv', book: req.query.book || mainId(), sheet: req.params.tab, style: req.query.style === 'gviz' ? 'gviz' : 'pub', pub: true })));
+  // Nội bộ (chỉ mạng apps; Caddy không chuyển /internal): job sheet-import gửi CSV của Sheet để NHẬP BỔ SUNG
+  const syncKey = () => readSecret('SHEET_SYNC_KEY', '');
+  app.post('/internal/sheet-sync', async (req, rep) => {
+    const k = syncKey();
+    if (!k || req.headers['x-sync-key'] !== k) return rep.code(403).send({ status: 'forbidden' });
+    let body; try { body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body; } catch (e) { return rep.code(400).send({ status: 'error', message: 'JSON lỗi' }); }
+    const out = await run({ kind: 'sheetSync', ...body });
+    if (out.error) return rep.code(500).send({ status: 'error', code: 4, message: out.error.split('\n')[0] });
+    return rep.code(200).type('application/json').send(out.body);
+  });
+  app.get('/internal/sheets', async (req, rep) => {
+    const k = syncKey();
+    if (!k || req.headers['x-sync-key'] !== k) return rep.code(403).send({ status: 'forbidden' });
+    return reply(rep, await run({ kind: 'sheetList' }));
+  });
   app.get('/healthz', async (req, rep) => { await pool.query('SELECT 1'); return { ok: true }; });
   if (process.env.SERVE_IMAGES === '1') {
     app.get('/img/:name', async (req, rep) => {
@@ -179,4 +201,4 @@ if (require.main === module) {
     .catch(e => { console.error(e); process.exit(1); });
 }
 
-module.exports = { createServer };
+module.exports = { isGoogleHost, createServer };

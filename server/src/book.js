@@ -107,7 +107,8 @@ class Book {
     for (const s of sheets) this.sheets.push(new Sheet(this, s));
     this._quiet = false;
   }
-  op(o) { if (!this._quiet) this.ops.push(o); }
+  // _src = 'sheet' khi job nhập bổ sung (sheet-import) ghi → dòng mang nguon='sheet'
+  op(o) { if (this._quiet) return; if (this._src && o.t === 'row') o.src = this._src; this.ops.push(o); }
   sheet(name) { return this.sheets.find(s => s.name === name) || null; }
   sheetByGid(gid) { return this.sheets.find(s => String(s.gid) === String(gid)) || null; }
   newGid() {
