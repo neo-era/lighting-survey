@@ -1,7 +1,7 @@
 // Quản trị tài khoản LAVIPCO — giao diện. Đường dẫn tương đối (chạy được cả dưới đường dẫn con).
 'use strict';
 const $ = s => document.querySelector(s);
-let CSRF = '', ME = null, APPS = [], USERS = [], CUR = null;
+let CSRF = '', ME = null, APPS = [], APPS_P = null, USERS = [], CUR = null;
 const esc = s => String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 async function api(method, url, body) {
   const r = await fetch(url, { method, credentials: 'same-origin', headers: Object.assign({ 'content-type': 'application/json' }, CSRF ? { 'x-csrf-token': CSRF } : {}), body: body ? JSON.stringify(body) : undefined });
@@ -13,7 +13,7 @@ async function api(method, url, body) {
 }
 function show(id) { for (const v of ['vLogin', 'vPw', 'vMain']) $('#' + v).hidden = v !== id; $('#btnLogout').hidden = id === 'vLogin'; }
 async function boot() {
-  try { const m = await api('GET', 'api/me'); CSRF = m.csrf; ME = m.user; $('#who').textContent = ME.ten_dang_nhap; if (ME.buoc_doi_mk) return show('vPw'); show('vMain'); await loadApps(); await load(); }
+  try { const m = await api('GET', 'api/me'); CSRF = m.csrf; ME = m.user; $('#who').textContent = ME.ten_dang_nhap; if (ME.buoc_doi_mk) return show('vPw'); show('vMain'); loadApps().catch(() => {}); await load(); }
   catch (e) { if ($('#vPw').hidden) show('vLogin'); }
 }
 $('#fLogin').addEventListener('submit', async e => {
@@ -31,7 +31,8 @@ $('#fPw').addEventListener('submit', async e => {
 });
 $('#btnLogout').onclick = async () => { try { await api('POST', 'api/logout'); } catch (e) { /* */ } CSRF = ''; show('vLogin'); };
 $('#btnMyPw').onclick = () => show('vPw');
-async function loadApps() { APPS = (await api('GET', 'api/apps')).apps; }
+// danh mục app có thể chậm (ls-api bận) → tải song song với danh sách; hộp thoại người dùng chờ nó xong mới vẽ ô quyền
+function loadApps() { return (APPS_P = api('GET', 'api/apps').then(r => { APPS = r.apps; return APPS; }).catch(e => { APPS_P = null; throw e; })); }
 let qT; $('#q').addEventListener('input', () => { clearTimeout(qT); qT = setTimeout(load, 250); });
 async function load() {
   USERS = (await api('GET', 'api/users?q=' + encodeURIComponent($('#q').value.trim()))).users;
@@ -57,7 +58,8 @@ function readApps() {
   return [...document.querySelectorAll('#apps .app[data-app]')].map(el => ({ ung_dung: el.dataset.app, on: el.querySelector('.on').checked, vai_tro: el.querySelector('.vai').value,
     nhom: [...el.querySelectorAll('.nhom:checked')].map(x => x.value).join(','), vung: [...el.querySelectorAll('.vung:checked')].map(x => x.value).join(',') }));
 }
-function openUser(u) {
+async function openUser(u) {
+  try { await (APPS_P || loadApps()); } catch (e) { /* vẽ phần còn lại, báo lỗi ở ô quyền */ }
   CUR = u; const f = $('#fUser'); f.reset(); $('#eUser').textContent = '';
   $('#dTitle').textContent = u ? 'Sửa: ' + u.ten_dang_nhap : 'Thêm người dùng';
   for (const k of ['ten_dang_nhap', 'ho_ten', 'email', 'so_dien_thoai', 'don_vi', 'chuc_vu', 'het_han', 'ghi_chu']) f.elements[k].value = u ? (u[k] || '') : '';

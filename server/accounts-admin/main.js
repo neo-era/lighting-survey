@@ -146,8 +146,10 @@ async function createApp(opts = {}) {
   const bad = (rep, e, code = 400) => rep.code(code).send({ status: 'error', message: e.message || String(e) });
 
   // ── danh mục app + vai trò/nhóm/địa bàn khaosat ──
-  // ls-api xử lý tuần tự: khi job nhập Sheet đang chạy (35–60 s) có thể chưa trả kịp → dùng bản tốt gần nhất (lưu CSDL)
-  async function khaosatMeta() {
+  // ls-api xử lý tuần tự: vừa khởi động lại hoặc khi job nhập Sheet đang chạy (35–60 s) có thể trả chậm.
+  // Có bản tốt gần nhất (danh_muc_tam) → trả ngay, làm mới nền nếu cũ hơn 1 phút; chưa có → chờ tối đa 25 s.
+  let metaRefreshing = null;
+  async function fetchMeta() {
     try {
       const r = await fetchFn(lsApi + '/internal/khaosat-meta', { headers: { 'x-meta-key': metaKey() }, signal: AbortSignal.timeout(Number(process.env.META_TIMEOUT_MS || 25000)) });
       if (r.ok) {
@@ -158,9 +160,17 @@ async function createApp(opts = {}) {
         }
       }
     } catch (e) { /* ls-api bận / chưa chạy */ }
-    const c = (await pool.query("SELECT v FROM danh_muc_tam WHERE k='khaosat'")).rows[0];
-    return c ? c.v : null;
+    return null;
   }
+  async function khaosatMeta() {
+    const c = (await pool.query("SELECT v, luc < now() - interval '1 minute' AS cu FROM danh_muc_tam WHERE k='khaosat'")).rows[0];
+    if (c) {
+      if (c.cu && !metaRefreshing) metaRefreshing = fetchMeta().finally(() => { metaRefreshing = null; });
+      return c.v;
+    }
+    return (await fetchMeta()) || null;
+  }
+  app.addHook('onClose', async () => { if (metaRefreshing) await metaRefreshing.catch(() => {}); });
   app.get('/api/apps', async () => {
     const apps = (await pool.query('SELECT ma, ten FROM ung_dung ORDER BY ma')).rows;
     const meta = await khaosatMeta();

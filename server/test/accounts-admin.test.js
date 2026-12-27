@@ -14,7 +14,9 @@ const META = { roles: [{ ma: 'admin', ten: 'Quản trị' }, { ma: 'user', ten: 
 process.env.ACCOUNTS_META_KEY = 'k-meta-admin';
 // ls-api giả: danh mục chỉ trả khi có khoá chỉ đọc riêng (x-meta-key), không nhận khoá job sheet-import
 let lsBusy = false;
-const fakeFetch = async (u, o = {}) => lsBusy ? Promise.reject(new Error('timeout')) : /khaosat-meta/.test(u) && (o.headers || {})['x-meta-key'] === 'k-meta-admin'
+process.env.META_TIMEOUT_MS = '1500';
+// lsBusy: ls-api treo (không trả lời tới khi hết thời gian chờ)
+const fakeFetch = async (u, o = {}) => lsBusy ? new Promise((_, rej) => o.signal && o.signal.addEventListener('abort', () => rej(new Error('timeout')))) : /khaosat-meta/.test(u) && (o.headers || {})['x-meta-key'] === 'k-meta-admin'
   ? new Response(JSON.stringify(META), { headers: { 'content-type': 'application/json' } }) : new Response('{"status":"forbidden"}', { status: 403 });
 const call = async (method, u, body, h = {}) => {
   const r = await A.inject({ method, url: u, payload: body ? JSON.stringify(body) : undefined, headers: Object.assign({ 'content-type': 'application/json', origin: ORIGIN, cookie: ck, 'x-csrf-token': csrf }, h) });
@@ -147,7 +149,10 @@ test('B8. chặn dò lưu bền (khởi động lại vẫn chặn); ngưỡng I
 test('B9. ls-api bận (job nhập Sheet) → vẫn có danh mục khaosat từ bản tốt gần nhất', async () => {
   lsBusy = true;
   try {
+    await pool.query("UPDATE danh_muc_tam SET luc = now() - interval '2 minutes'");   // cũ → làm mới nền
+    const t0 = Date.now();
     const a = (await call('GET', '/api/apps')).j.apps.find(x => x.ma === 'khaosat');
+    assert.ok(Date.now() - t0 < 1000, 'có bản lưu → trả ngay, không chờ ls-api (' + (Date.now() - t0) + ' ms)');
     assert.ok(a.meta && a.meta.roles.some(r => r.ma === 'admin') && a.meta.diaBan.includes('Hung'), JSON.stringify(a));
   } finally { lsBusy = false; }
 });
