@@ -35,6 +35,9 @@ test('A. backup.sh --test-dir chạy không sudo, có secrets.tgz + ảnh + SHA2
   assert.strictEqual(r.status, 0, r.stderr + r.stdout);
   assert.doesNotMatch(r.stderr, /sudo bị gọi/);
   const d = path.join(out, fs.readdirSync(out)[0]);
+  // quyền: thư mục 700, tệp không cho người khác đọc
+  assert.strictEqual(fs.statSync(d).mode & 0o777, 0o700);
+  for (const f of fs.readdirSync(d)) assert.strictEqual(fs.statSync(path.join(d, f)).mode & 0o077, 0, f + ' không được cho nhóm/người khác đọc');
   for (const f of ['secrets.tgz', 'ls_images.tgz', 'ls_files.tgz', 'caddy_data.tgz', 'SHA256SUMS']) assert.ok(fs.existsSync(path.join(d, f)), f);
   const log = fs.readFileSync(s.log, 'utf8');
   assert.match(log, /run --rm -v .*:\/s:ro .*tar czf \/o\/secrets\.tgz -C \/s secrets caddy compose\.yml && chown \d+:\d+/);

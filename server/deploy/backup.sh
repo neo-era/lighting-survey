@@ -3,6 +3,7 @@
 #   backup.sh                  → ghi vào NAS /srv/cstm-backup (TỪ CHỐI nếu NAS chưa gắn)
 #   backup.sh --test-dir DIR   → chế độ thử: ghi vào thư mục cục bộ DIR (để kiểm khôi phục), không xoá bản cũ
 set -euo pipefail
+umask 077   # bản sao chứa băm mật khẩu + bí mật: chỉ chủ (lvpadmin) đọc
 cd "${LVP_BASE:-/opt/lvp-apps}"
 P=lvp-apps
 if [ "${1:-}" = "--test-dir" ]; then
@@ -11,7 +12,7 @@ else
   ROOT=/srv/cstm-backup/lvp-apps; TEST=0
   mountpoint -q /srv/cstm-backup || { echo "NAS chua gan /srv/cstm-backup — KHONG sao luu" >&2; exit 3; }
 fi
-D=$ROOT/$(date +%F_%H%M); mkdir -p "$D"
+D=$ROOT/$(date +%F_%H%M); mkdir -p "$D"; chmod 700 "$D"
 for db in $(docker compose -p $P exec -T postgres-apps psql -U postgres -Atc "select datname from pg_database where not datistemplate and datname<>'postgres'" </dev/null); do
   docker compose -p $P exec -T postgres-apps pg_dump -U postgres -Fc "$db" </dev/null > "$D/$db.dump"
 done
