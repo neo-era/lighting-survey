@@ -48,3 +48,8 @@ Vai trò/nhóm/địa bàn vẫn định nghĩa ở `VaiTro`/`NhomNguoiDung`/`Di
 - Triển khai: service `accounts-admin` (mạng `apps`, không egress, read_only, cap_drop ALL, 256 MB / 0,5 CPU, image theo commit);
   Caddy `https://taikhoan.lavipco.com:8443` (deploy tự thêm khối khi DNS trỏ về VPS). Đường tạm `TAIKHOAN_TAM=1` → `khaosat.lavipco.com/__taikhoan/` (chỉ để kiểm khi chưa có DNS).
 - Sao lưu: `backup.sh` dump mọi CSDL (gồm `lvp_accounts`); `restore-test.sh` khôi phục + so người dùng/quyền/nhật ký (md5).
+
+## Ranh giới khaosat ↔ quản trị hệ thống (bản sửa sau kiểm độc lập)
+- Người có quyền ở app **khác** khaosat (vd quản trị taikhoan) do quản trị hệ thống quản lý. Từ khaosat chỉ được: đổi quyền khaosat (vai trò/vùng/nhóm), ghi đăng nhập cuối; chính người đó tự đổi mật khẩu (`change_credentials`, GAS đã kiểm mật khẩu hiện tại). Mọi đổi mật khẩu/trạng thái/tên/họ tên/hết hạn/phiên, xoá, hay tạo trùng tên → `tkApply` ném `ACC_DENY`, worker nạp lại RAM và trả "Tài khoản này do quản trị hệ thống quản lý — sửa tại taikhoan.lavipco.com". (Lỗi thật: admin khaosat đặt lại MK quản trị taikhoan rồi vào taikhoan được, lách cả chặn "quản trị cuối".) Test A6.
+- Chính sách mật khẩu (≥ 8, có chữ và số) áp cho mọi mật khẩu đặt từ khaosat (tạo / đặt lại / tự đổi) — kiểm trước khi chạy GAS. Test A7.
+- App quản trị: bộ đếm chặn dò ở bảng `dang_nhap_sai` (bền qua khởi động lại, ≤ 50 000 dòng, cửa sổ 15 phút): 5 lần/tên, 100 lần/IP (văn phòng chung IP). Danh mục khaosat đọc bằng khoá chỉ đọc riêng `ls_accounts_meta_key` (header `x-meta-key`), không giữ khoá job sheet-import. Tìm kiếm thoát `%` `_`. Test B8.

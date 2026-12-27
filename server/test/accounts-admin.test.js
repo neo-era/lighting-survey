@@ -11,7 +11,10 @@ const { createApp } = require('../accounts-admin/main');
 const ORIGIN = 'https://taikhoan.lavipco.com';
 let A, url, pool, ck = '', csrf = '';
 const META = { roles: [{ ma: 'admin', ten: 'Quản trị' }, { ma: 'user', ten: 'Khảo sát viên' }], groups: [{ ma: 'G2', ten: 'Gói 2' }], diaBan: ['Hung', 'Quan1'] };
-const fakeFetch = async u => /khaosat-meta/.test(u) ? new Response(JSON.stringify(META), { headers: { 'content-type': 'application/json' } }) : new Response('no', { status: 404 });
+process.env.ACCOUNTS_META_KEY = 'k-meta-admin';
+// ls-api giả: danh mục chỉ trả khi có khoá chỉ đọc riêng (x-meta-key), không nhận khoá job sheet-import
+const fakeFetch = async (u, o = {}) => /khaosat-meta/.test(u) && (o.headers || {})['x-meta-key'] === 'k-meta-admin'
+  ? new Response(JSON.stringify(META), { headers: { 'content-type': 'application/json' } }) : new Response('{"status":"forbidden"}', { status: 403 });
 const call = async (method, u, body, h = {}) => {
   const r = await A.inject({ method, url: u, payload: body ? JSON.stringify(body) : undefined, headers: Object.assign({ 'content-type': 'application/json', origin: ORIGIN, cookie: ck, 'x-csrf-token': csrf }, h) });
   let j = null; try { j = JSON.parse(r.body); } catch (e) { /* */ }
@@ -124,4 +127,18 @@ test('B7. không tự khoá/xoá mình; không bỏ quản trị viên cuối; q
   assert.strictEqual((await call('POST', `/api/users/${qm.id}/lock`)).code, 200);
   ck = ''; csrf = '';
   assert.strictEqual((await login('qt.moi', 'MoiDayDu99')).code, 401);
+});
+
+test('B8. chặn dò lưu bền (khởi động lại vẫn chặn); ngưỡng IP 100 (văn phòng chung IP); tìm kiếm không coi % _ là ký tự đại diện', async () => {
+  const A2 = await createApp({ databaseUrl: url, fetch: fakeFetch, allowedOrigins: ORIGIN });   // "khởi động lại"
+  const r = await A2.inject({ method: 'POST', url: '/api/login', payload: JSON.stringify({ username: 'qt.do', password: 'DoMatKhau1' }), headers: { 'content-type': 'application/json', origin: ORIGIN } });
+  assert.strictEqual(r.statusCode, 429, 'bộ đếm qt.do còn sau khởi động lại');
+  await A2.close();
+  for (let i = 0; i < 25; i++) assert.strictEqual((await login('khac' + i, 'sai')).code, 401);
+  assert.strictEqual((await login('quantri', 'QuanTri123')).code, 200, '25 lần sai của người khác cùng IP không chặn cả văn phòng');
+  await seed('co_gach', 'CoGach1234', false);
+  const all = (await call('GET', '/api/users?q=_')).j.users.map(x => x.ten_dang_nhap);
+  assert.deepStrictEqual(all, ['co_gach'], JSON.stringify(all));
+  assert.strictEqual((await call('GET', '/api/users?q=%25')).j.users.length, 0);
+  assert.ok((await pool.query("SELECT count(*)::int n FROM dang_nhap_sai")).rows[0].n > 0);
 });

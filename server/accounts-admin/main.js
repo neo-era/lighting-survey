@@ -21,12 +21,20 @@ async function createApp(opts = {}) {
   const origins = new Set(String(opts.allowedOrigins || process.env.ALLOWED_ORIGINS || 'https://taikhoan.lavipco.com').split(',').map(s => s.trim()).filter(Boolean));
   const fetchFn = opts.fetch || fetch;
   const lsApi = opts.lsApiUrl || process.env.LS_API_URL || 'http://ls-api:3000';
-  const syncKey = () => acc.readSecret('SHEET_SYNC_KEY', '');
+  const metaKey = () => acc.readSecret('ACCOUNTS_META_KEY', '');   // khoá CHỈ ĐỌC danh mục khaosat (không phải khoá job sheet-import)
 
-  // chặn dò mật khẩu: 5 lần sai / tên đăng nhập / 15 phút; 20 lần / IP / 15 phút
-  const fails = new Map(), WIN = 15 * 60e3;
-  const failCount = k => { const a = (fails.get(k) || []).filter(t => Date.now() - t < WIN); fails.set(k, a); return a.length; };
-  const failAdd = k => { const a = fails.get(k) || []; a.push(Date.now()); fails.set(k, a); };
+  // chặn dò mật khẩu: 5 lần sai / tên đăng nhập / 15 phút; 100 lần / IP / 15 phút (cả văn phòng chung 1 IP).
+  // Lưu ở Postgres (bảng dang_nhap_sai): khởi động lại không mất; giữ tối đa FAIL_MAX_ROWS dòng.
+  const WIN = '15 minutes', U_MAX = 5, IP_MAX = Number(process.env.LOGIN_IP_MAX || 100), FAIL_MAX_ROWS = 50000;
+  const fkey = (kind, v) => (kind + ':' + String(v || '')).slice(0, 100);
+  const failCount = async k => Number((await pool.query(`SELECT count(*) n FROM dang_nhap_sai WHERE khoa=$1 AND luc > now() - interval '${WIN}'`, [k])).rows[0].n);
+  const failAdd = async (...ks) => {
+    for (const k of ks) await pool.query('INSERT INTO dang_nhap_sai(khoa) VALUES ($1)', [k]);
+    await pool.query(`DELETE FROM dang_nhap_sai WHERE luc < now() - interval '${WIN}'`);
+    await pool.query('DELETE FROM dang_nhap_sai WHERE id <= (SELECT max(id) FROM dang_nhap_sai) - $1', [FAIL_MAX_ROWS]);
+  };
+  const failClear = k => pool.query('DELETE FROM dang_nhap_sai WHERE khoa=$1', [k]);
+  const likeQ = q => '%' + String(q).replace(/[\\%_]/g, m => '\\' + m) + '%';   // tìm theo chữ, % và _ không phải ký tự đại diện
 
   const app = Fastify({ logger: false, trustProxy: true, bodyLimit: 256 * 1024 });
   // POST không có thân (khoá, mở khoá, đăng xuất…) vẫn hợp lệ
@@ -73,7 +81,8 @@ async function createApp(opts = {}) {
     const b = req.body || {}, u = String(b.username || '').trim(), pw = String(b.password || ''), ip = ipOf(req);
     const o = req.headers.origin;
     if (o && !origins.has(o)) return rep.code(403).send({ status: 'forbidden', message: 'Nguồn yêu cầu không hợp lệ.' });
-    if (failCount('u:' + u.toLowerCase()) >= 5 || failCount('ip:' + ip) >= 20) {
+    const ku = fkey('u', u.toLowerCase()), ki = fkey('ip', ip);
+    if (await failCount(ku) >= U_MAX || await failCount(ki) >= IP_MAX) {
       await acc.log(pool, u || '?', 'dang_nhap_bi_chan', u, { ung_dung: 'taikhoan' }, ip);
       return rep.code(429).send({ status: 'error', message: 'Sai quá nhiều lần — thử lại sau 15 phút.' });
     }
@@ -82,11 +91,11 @@ async function createApp(opts = {}) {
     const n = q.rows[0];
     const ok = n ? acc.verifyPassword(pw, n.mat_khau_bam) : (acc.verifyPassword(pw, 'pbkdf2sha256$10000$x$y'), false);
     if (!ok || !n.la_qt || n.trang_thai !== 'hoat_dong' || (n.het_han && new Date(n.het_han.getTime() + 24 * 3600e3) < new Date())) {
-      failAdd('u:' + u.toLowerCase()); failAdd('ip:' + ip);
+      await failAdd(ku, ki);
       await acc.log(pool, u || '?', 'dang_nhap_sai', u, { ung_dung: 'taikhoan' }, ip);
       return rep.code(401).send({ status: 'error', message: 'Sai tên đăng nhập hoặc mật khẩu, hoặc không có quyền quản trị.' });
     }
-    fails.delete('u:' + u.toLowerCase());
+    await failClear(ku);
     const tok = crypto.randomBytes(32).toString('base64url'), csrf = crypto.randomBytes(24).toString('base64url');
     await pool.query("INSERT INTO phien_quan_tri(token_bam, nguoi_dung_id, csrf, het_han, ip) VALUES ($1,$2,$3, now() + $4::interval, $5)", [sha(tok), n.id, csrf, SESSION_H + ' hours', ip]);
     await pool.query("DELETE FROM phien_quan_tri WHERE het_han < now()");
@@ -139,7 +148,7 @@ async function createApp(opts = {}) {
   // ── danh mục app + vai trò/nhóm/địa bàn khaosat ──
   async function khaosatMeta() {
     try {
-      const r = await fetchFn(lsApi + '/internal/khaosat-meta', { headers: { 'x-sync-key': syncKey() }, signal: AbortSignal.timeout(8000) });
+      const r = await fetchFn(lsApi + '/internal/khaosat-meta', { headers: { 'x-meta-key': metaKey() }, signal: AbortSignal.timeout(8000) });
       if (r.ok) return await r.json();
     } catch (e) { /* ls-api chưa chạy */ }
     return null;
@@ -169,8 +178,8 @@ async function createApp(opts = {}) {
   // ── người dùng ──
   app.get('/api/users', async req => {
     const q = String((req.query || {}).q || '').trim();
-    const r = await pool.query(`SELECT ${PUBLIC_COLS} FROM nguoi_dung n WHERE $1 = '' OR n.ten_dang_nhap::text ILIKE '%'||$1||'%' OR n.ho_ten ILIKE '%'||$1||'%'
-      OR n.email ILIKE '%'||$1||'%' OR n.so_dien_thoai ILIKE '%'||$1||'%' OR n.don_vi ILIKE '%'||$1||'%' ORDER BY n.ten_dang_nhap LIMIT 1000`, [q]);
+    const r = await pool.query(`SELECT ${PUBLIC_COLS} FROM nguoi_dung n WHERE $1 = '' OR n.ten_dang_nhap::text ILIKE $2 OR n.ho_ten ILIKE $2
+      OR n.email ILIKE $2 OR n.so_dien_thoai ILIKE $2 OR n.don_vi ILIKE $2 ORDER BY n.ten_dang_nhap LIMIT 1000`, [q, likeQ(q)]);
     const qm = await quyenOf(r.rows.map(x => x.id));
     return { status: 'ok', users: r.rows.map(x => ({ ...pub(x), quyen: qm.get(x.id) || [] })) };
   });

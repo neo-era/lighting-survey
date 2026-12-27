@@ -63,7 +63,10 @@ const rt = {
   },
   flush() {
     const ops = [];
-    if (ACC) accFlush();
+    if (ACC) {
+      try { accFlush(); }
+      catch (e) { if (/ACC_DENY:/.test(e.message)) this.needReload = true; throw e; }   // bị từ chối → bỏ mọi thay đổi RAM của yêu cầu này
+    }
     for (const b of this.books.values()) {
       for (const o of b.takeOps()) {
         if (o.t === 'row') ops.push({ t: 'row', book: b.id, gid: o.gid, r: o.r, v: o.v.map(codec.encCell), src: o.src });
@@ -142,7 +145,7 @@ function accFlush() {
   for (const [k, r] of cur) { const p = rt.accSnap.get(k); if (!p || JSON.stringify(p) !== JSON.stringify(r)) changes.push({ op: 'upsert', row: r, prev: p || null }); }
   for (const [k, p] of rt.accSnap) if (!cur.has(k)) changes.push({ op: 'remove', row: p });
   if (!changes.length) return;
-  rt.accVer = call('accApply', { changes, actor: rt.actor || 'khaosat' }).v;
+  rt.accVer = call('accApply', { changes, actor: rt.actor || 'khaosat', self: rt.accSelf || '' }).v;
   rt.accSnap = cur;
 }
 
@@ -288,9 +291,15 @@ function outOf(res) {
 function handle(msg) {
   try {
     if (ACC && (msg.kind === 'post' || msg.kind === 'get' || msg.kind === 'run')) accSync();
-    rt.actor = 'khaosat';
+    rt.actor = 'khaosat'; rt.accSelf = '';
     if (msg.kind === 'post') {
-      try { const d = JSON.parse(msg.body || '{}'); rt.actor = 'khaosat:' + String(d.action || '?'); } catch (e) { /* bỏ */ }
+      let d = null;
+      try { d = JSON.parse(msg.body || '{}'); rt.actor = 'khaosat:' + String(d.action || '?'); } catch (e) { /* bỏ */ }
+      if (ACC && d && typeof d === 'object') {
+        const pe = accPwPolicy(d);
+        if (pe) return outOf({ status: 'error', message: pe });
+        if (d.action === 'change_credentials') rt.accSelf = String(d.username || '').trim();   // GAS kiểm mật khẩu hiện tại trước khi ghi
+      }
       const get = freshGas();
       const res = get('doPost')({ postData: { contents: msg.body, type: msg.ctype || 'text/plain', length: msg.body.length }, parameter: msg.query || {}, parameters: {}, contentLength: msg.body.length });
       rt.flush();
@@ -324,8 +333,18 @@ function handle(msg) {
     // toàn bộ trạng thái từ CSDL để RAM không lệch với dữ liệu đã lưu.
     if (!rt.needReload) { try { rt.flush(); } catch (e2) { console.error('flush lỗi', e2.message); } }
     if (rt.needReload) { try { init(); } catch (e3) { console.error('nạp lại lỗi', e3.message); } }
+    const m = /ACC_DENY:(.*)/.exec(String(e && e.message || ''));
+    if (m) return outOf({ status: 'error', message: m[1] });
     return { error: String(e && e.stack || e) };
   }
+}
+// Chính sách mật khẩu chung lvp_accounts (≥ 8, có chữ và số) cho mọi mật khẩu đặt từ khaosat — kiểm TRƯỚC khi chạy GAS
+const accLib = require('../accounts/lib');
+function accPwPolicy(d) {
+  const pw = d.action === 'create_user' ? (d.newUser || {}).password
+    : (d.action === 'reset_password' || d.action === 'change_credentials') ? d.newPassword : undefined;
+  if (pw === undefined || pw === null || (d.action === 'change_credentials' && pw === '')) return null;
+  return accLib.checkPolicy(pw);
 }
 
 // ── NHẬP BỔ SUNG một chiều Sheet (bản cũ) → máy chủ. CHỈ THÊM dòng có ID mới (nguon='sheet');

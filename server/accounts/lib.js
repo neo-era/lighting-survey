@@ -72,15 +72,26 @@ const parseHetHan = v => { const s = S(v); if (!s) return null; const m = s.matc
 const parseTs = v => { const s = S(v); if (!s) return null; const d = new Date(s); return isNaN(d) ? null : d.toISOString(); };
 const isUuid = s => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 
+// Người có quyền ở app KHÁC khaosat (vd quản trị taikhoan) do quản trị hệ thống quản lý: từ khaosat chỉ được đổi quyền khaosat
+// (vai trò/vùng/nhóm) và ghi đăng nhập cuối; chính họ được tự đổi mật khẩu (opts.self). Lỗi → ném 'ACC_DENY:<thông báo>'.
+const DENY_MANAGED = 'Tài khoản này do quản trị hệ thống quản lý — sửa tại taikhoan.lavipco.com';
+const deny = m => { const e = new Error('ACC_DENY:' + m); e.accDeny = m; return e; };
+async function managedElsewhere(c, id) {
+  return (await c.query("SELECT 1 FROM quyen_ung_dung WHERE nguoi_dung_id=$1 AND ung_dung <> 'khaosat' LIMIT 1", [id])).rowCount > 0;
+}
+
 // changes: [{ op:'upsert', row:[12 cột], prev:[12 cột]|null } | { op:'remove', row:[…] }] — chỉ ghi cột ĐÃ ĐỔI (không đè thay đổi
-// của app quản trị ở cột khác). Trả số phiên bản mới.
-async function tkApply(pool, changes, actor) {
+// của app quản trị ở cột khác). opts.self = tên đăng nhập vừa tự xác thực mật khẩu (change_credentials). Trả số phiên bản mới.
+async function tkApply(pool, changes, actor, opts = {}) {
+  const self = S(opts.self).toLowerCase();
   const c = await pool.connect();
   try {
     await c.query('BEGIN');
     for (const ch of changes) {
       const r = ch.row, p = ch.prev, uid = S(r[10]), user = S(r[0]);
       if (ch.op === 'remove') {
+        const who = (await c.query('SELECT id FROM nguoi_dung WHERE id::text=$1::text OR ten_dang_nhap=$2::citext LIMIT 1', [uid, user])).rows[0];
+        if (who && await managedElsewhere(c, who.id)) throw deny(DENY_MANAGED);
         const q = await c.query("DELETE FROM quyen_ung_dung WHERE ung_dung='khaosat' AND nguoi_dung_id = (SELECT id FROM nguoi_dung WHERE id::text=$1::text OR ten_dang_nhap=$2::citext LIMIT 1) RETURNING nguoi_dung_id", [uid, user]);
         if (q.rowCount) await log(c, actor, 'bo_quyen', user, { ung_dung: 'khaosat', nguon: 'khaosat' });
         continue;
@@ -88,6 +99,13 @@ async function tkApply(pool, changes, actor) {
       let ex = (isUuid(uid) ? await c.query('SELECT id FROM nguoi_dung WHERE id=$1::uuid OR ten_dang_nhap=$2 ORDER BY (id=$1::uuid) DESC LIMIT 1', [uid, user])
         : await c.query('SELECT id FROM nguoi_dung WHERE ten_dang_nhap=$1 LIMIT 1', [user])).rows[0];
       const col = (i, prevVal) => !p || S(r[i]) !== S(p[i]);
+      if (ex && await managedElsewhere(c, ex.id)) {
+        // chỉ cho: quyền khaosat (3,4,5), đăng nhập cuối (8); chính họ tự đổi MK → thêm 1 (băm), 9 (phiên), 11 (cờ buộc đổi)
+        const cur = (await c.query('SELECT ten_dang_nhap FROM nguoi_dung WHERE id=$1', [ex.id])).rows[0];
+        const isSelf = !!p && self && S(cur.ten_dang_nhap).toLowerCase() === self;
+        const allowed = new Set(p ? [3, 4, 5, 8].concat(isSelf ? [1, 9, 11] : []) : []);
+        for (let i = 0; i < 12; i++) if (i !== 10 && col(i) && !allowed.has(i)) throw deny(DENY_MANAGED);
+      }
       if (!ex) {
         const id = isUuid(uid) ? uid : crypto.randomUUID();
         await c.query(`INSERT INTO nguoi_dung(id, ten_dang_nhap, ho_ten, trang_thai, het_han, buoc_doi_mk, mat_khau_bam, phien_ban, dang_nhap_cuoi, tao_boi, sua_boi)
@@ -129,4 +147,4 @@ async function tkApply(pool, changes, actor) {
   } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; } finally { c.release(); }
 }
 
-module.exports = { ALGO, ITER, TK_HEADER, readSecret, migrate, hashWith, hashPassword, verifyPassword, checkPolicy, tempPassword, bump, version, log, tkRows, tkApply, isUuid };
+module.exports = { DENY_MANAGED, ALGO, ITER, TK_HEADER, readSecret, migrate, hashWith, hashPassword, verifyPassword, checkPolicy, tempPassword, bump, version, log, tkRows, tkApply, isUuid };

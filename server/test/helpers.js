@@ -56,6 +56,7 @@ async function startServer(dbName, books, opts = {}) {
   c.release(); await pool.end();
   process.env.GAS_LOG = '0';
   process.env.SHEET_SYNC_KEY = 'k-test-sync';
+  process.env.ACCOUNTS_META_KEY = 'k-test-meta';
   process.env.AUTH_MODE = opts.authMode === undefined ? 'on' : opts.authMode;
   process.env.IMAGE_DIR = path.join('/tmp', dbName + '-img');
   process.env.FILE_DIR = path.join('/tmp', dbName + '-files');

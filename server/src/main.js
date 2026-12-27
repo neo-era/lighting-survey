@@ -10,6 +10,8 @@ const codec = require('./codec');
 
 // Tên miền Google mà ls-api không bao giờ được gọi (kiểm cả khi mạng egress còn mở)
 const GOOGLE_RX = /(^|\.)(google\.com|googleapis\.com|googleusercontent\.com|gstatic\.com|google\.com\.vn|goo\.gl|ggpht\.com|gvt1\.com)$/i;
+const crypto = require('crypto');
+function safeEq(a, b) { const x = Buffer.from(String(a || '')), y = Buffer.from(String(b || '')); return x.length === y.length && crypto.timingSafeEqual(x, y); }
 function isGoogleHost(url) { try { return GOOGLE_RX.test(new URL(url).hostname); } catch (e) { return false; } }
 
 function readSecret(name, def) {
@@ -55,7 +57,7 @@ async function createServer(opts = {}) {
       else if (msg.op === 'applyOps') { const fail = appState.failNextApply; appState.failNextApply = false; await db.applyOps(pool, a.ops, { failForTest: fail }); out = { ok: true }; }
       else if (msg.op === 'accVersion') out = { v: await acc.version(accPool) };
       else if (msg.op === 'accRows') out = { rows: await acc.tkRows(accPool), v: await acc.version(accPool) };
-      else if (msg.op === 'accApply') out = { v: await acc.tkApply(accPool, a.changes, a.actor) };
+      else if (msg.op === 'accApply') out = { v: await acc.tkApply(accPool, a.changes, a.actor, { self: a.self }) };
       else if (msg.op === 'snapList') out = { snaps: await db.loadSnaps(pool, a.bang) };
       else if (msg.op === 'xdList') out = { items: await db.listXungDot(pool, !!a.all) };
       else if (msg.op === 'fetch') {
@@ -183,9 +185,10 @@ async function createServer(opts = {}) {
     return rep.code(200).type('application/json').send(out.body);
   });
   // danh mục vai trò / nhóm / địa bàn của khaosat cho app quản trị tài khoản
+  // danh mục (chỉ đọc) cho app quản trị — khoá riêng ACCOUNTS_META_KEY, không dùng khoá job sheet-import
   app.get('/internal/khaosat-meta', async (req, rep) => {
-    const k = syncKey();
-    if (!k || req.headers['x-sync-key'] !== k) return rep.code(403).send({ status: 'forbidden' });
+    const k = readSecret('ACCOUNTS_META_KEY', '');
+    if (!k || !safeEq(req.headers['x-meta-key'], k)) return rep.code(403).send({ status: 'forbidden' });
     return reply(rep, await run({ kind: 'run', fn: '__khaosatMeta' }));
   });
   app.get('/internal/sheets', async (req, rep) => {
