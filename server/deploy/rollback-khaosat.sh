@@ -52,7 +52,7 @@ echo "BƯỚC 1 xong: $SITE → 302 GitHub Pages sau $(python3 -c "print(round($
 if [ $EXPORT = 1 ]; then
   OUT=$B/rollback/$TS; mkdir -p "$OUT"
   docker compose -p lvp-apps exec -T ls-api node tools/export-changes.js --since "$SINCE" --out /data/files/_rollback/$TS </dev/null
-  docker run --rm -v lvp-apps_ls_files:/d:ro -v "$OUT":/o alpine sh -c "cp -r /d/_rollback/$TS/. /o/"
+  docker run --rm -v lvp-apps_ls_files:/d:ro -v "$OUT":/o alpine@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e sh -c "cp -r /d/_rollback/$TS/. /o/"
   echo "BƯỚC 2 xong: thay đổi từ $SINCE → $OUT (changes.json + <tab>.upsert.csv / .delete.csv)"
   echo "Tiếp theo (tay): đẩy các file này về Sheet, kiểm số, rồi mới mở ghi lại Apps Script."
 fi

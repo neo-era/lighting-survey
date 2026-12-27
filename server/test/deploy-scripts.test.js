@@ -38,6 +38,9 @@ test('A. backup.sh --test-dir chạy không sudo, có secrets.tgz + ảnh + SHA2
   for (const f of ['secrets.tgz', 'ls_images.tgz', 'ls_files.tgz', 'caddy_data.tgz', 'SHA256SUMS']) assert.ok(fs.existsSync(path.join(d, f)), f);
   const log = fs.readFileSync(s.log, 'utf8');
   assert.match(log, /run --rm -v .*:\/s:ro .*tar czf \/o\/secrets\.tgz -C \/s secrets caddy compose\.yml && chown \d+:\d+/);
+  // alpine ghim digest; ls_files không đóng gói tab nhạy cảm tạm
+  for (const l of log.split('\n').filter(l => /^run /.test(l))) assert.match(l, /alpine@sha256:[0-9a-f]{64}/, l);
+  assert.match(log, /ls_files:\/d:ro .*--exclude=\.\/sensitive-json/);
 });
 
 test('B. backup.sh (NAS) từ chối khi NAS chưa gắn', () => {

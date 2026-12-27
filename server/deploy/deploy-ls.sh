@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Triển khai ls-api + giao diện khaosat vào khu app /opt/lvp-apps (KHÔNG đụng /opt/cstm)
-#   deploy-ls.sh <git-ref> [trial]
+#   deploy-ls.sh <nhánh | commit đã duyệt> [trial|prod]
 set -euo pipefail
 REF=${1:-server-migration}; MODE=${2:-trial}
 B=/opt/lvp-apps; A=$B/apps/lighting-survey
 cd "$B"
 if [ ! -d "$A/.git" ]; then git clone -q https://github.com/neo-era/lighting-survey.git "$A"; fi
-git -C "$A" fetch -q origin "$REF" && git -C "$A" checkout -q -f FETCH_HEAD
+if [[ "$REF" =~ ^[0-9a-f]{7,40}$ ]]; then   # commit đã duyệt (CUTOVER.md mục 5) — phải nằm trên nhánh server-migration
+  git -C "$A" fetch -q origin server-migration && git -C "$A" checkout -q -f "$REF"
+else git -C "$A" fetch -q origin "$REF" && git -C "$A" checkout -q -f FETCH_HEAD; fi
 SHA=$(git -C "$A" rev-parse --short HEAD); echo "== nguồn @ $SHA"
 
 echo "== bí mật"
@@ -80,7 +82,7 @@ open(p, 'w').write(s)
 PY
 docker compose -p lvp-apps config -q && echo "  compose OK"
 for v in ls_images ls_files; do docker volume create "lvp-apps_$v" >/dev/null; done
-docker run --rm -v lvp-apps_ls_images:/a -v lvp-apps_ls_files:/b alpine chown 1000:1000 /a /b   # ls-api chạy user node (1000)
+docker run --rm -v lvp-apps_ls_images:/a -v lvp-apps_ls_files:/b alpine@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e chown 1000:1000 /a /b   # ls-api chạy user node (1000)
 
 echo "== script vận hành"
 install -m 755 "$A/server/deploy/backup.sh" "$B/scripts/backup.sh"

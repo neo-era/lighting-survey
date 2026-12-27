@@ -15,14 +15,15 @@ D=$ROOT/$(date +%F_%H%M); mkdir -p "$D"
 for db in $(docker compose -p $P exec -T postgres-apps psql -U postgres -Atc "select datname from pg_database where not datistemplate and datname<>'postgres'" </dev/null); do
   docker compose -p $P exec -T postgres-apps pg_dump -U postgres -Fc "$db" </dev/null > "$D/$db.dump"
 done
+# ls_files: KHÔNG đóng gói sensitive-json (tab nhạy cảm tạm lúc cắt chuyển) và _rollback.
 # Chạy dưới User=lvpadmin (timer) — không cần sudo: đọc volume + secrets (uid 70/0, 600) qua container root,
 # rồi trả quyền sở hữu tệp ra cho người chạy để sha256sum / khôi phục đọc được.
 ME="$(id -u):$(id -g)"
 for v in caddy_data ls_images ls_files; do
   docker volume inspect ${P}_$v >/dev/null 2>&1 || { echo "bỏ qua volume $v (chưa có)"; continue; }
-  docker run --rm -v ${P}_$v:/d:ro -v "$D":/o alpine sh -c "tar czf /o/$v.tgz -C /d . && chown $ME /o/$v.tgz"
+  docker run --rm -v ${P}_$v:/d:ro -v "$D":/o alpine@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e sh -c "tar czf /o/$v.tgz --exclude=./sensitive-json --exclude=./_rollback -C /d . && chown $ME /o/$v.tgz"
 done
-docker run --rm -v "$PWD":/s:ro -v "$D":/o alpine sh -c "tar czf /o/secrets.tgz -C /s secrets caddy compose.yml && chown $ME /o/secrets.tgz && chmod 600 /o/secrets.tgz"
+docker run --rm -v "$PWD":/s:ro -v "$D":/o alpine@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e sh -c "tar czf /o/secrets.tgz -C /s secrets caddy compose.yml && chown $ME /o/secrets.tgz && chmod 600 /o/secrets.tgz"
 ( cd "$D" && sha256sum * > SHA256SUMS )
 [ $TEST = 0 ] && find "$ROOT" -mindepth 1 -maxdepth 1 -type d -mtime +30 -exec rm -rf {} +
 echo "OK $D"
