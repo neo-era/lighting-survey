@@ -107,6 +107,21 @@ test('K9.5 Sheet sửa dòng đã nhập → máy chủ giữ nguyên + 1 mục 
   assert.match(x.find(y => y.id !== 'Q_1').id, /^\(trống\)#[0-9a-f]{12}$/);
 });
 
+test('K9.5b dòng không ID đã có y hệt trên máy chủ (nạp lần đầu) → không báo; sửa nó ở Sheet → báo', async () => {
+  // máy chủ đã có 1 dòng không ID (vd Quan1 nạp từ Sheet), Sheet giữ nguyên dòng đó
+  const r0 = row('', 'CU_KHONG_ID');
+  await S.gas({ action: 'batch_import', sheet: 'Hung', rows: [r0.concat(Array(31 - r0.length).fill(''))] }, T);
+  sheet.Hung.push(r0);
+  const before = (await S.sql("SELECT count(*)::int n FROM sheet_xung_dot WHERE trang_thai='cho'")).rows[0].n;
+  let r = await sync();
+  assert.strictEqual(r.code, 0, JSON.stringify(r.tabs[0])); assert.strictEqual(r.added, 0);
+  assert.strictEqual((await S.sql("SELECT count(*)::int n FROM sheet_xung_dot WHERE trang_thai='cho'")).rows[0].n, before, 'dòng không ID đã có → không báo');
+  const k = sheet.Hung.length - 1; sheet.Hung[k] = sheet.Hung[k].slice(); sheet.Hung[k][4] = 'sửa dòng không ID';
+  r = await sync();
+  assert.strictEqual((await S.sql("SELECT count(*)::int n FROM sheet_xung_dot WHERE trang_thai='cho'")).rows[0].n, before + 1);
+  sheet.Hung[k] = r0; await sync();
+});
+
 test('K9.6 Sheet xoá trắng / mất cột ID / ô sai / không đọc được → không đổi gì, mã 6 hoặc 4', async () => {
   const before = await hungCsv();
   const xd0 = (await S.sql('SELECT count(*)::int n FROM sheet_xung_dot')).rows[0].n;

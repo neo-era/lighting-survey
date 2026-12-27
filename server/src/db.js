@@ -139,6 +139,8 @@ async function applyOps(pool, ops, opts) {
             luc = CASE WHEN sheet_xung_dot.dong_sheet = EXCLUDED.dong_sheet THEN sheet_xung_dot.luc ELSE now() END,
             dong_sheet=EXCLUDED.dong_sheet`,
           [o.bang, o.id, JSON.stringify(o.dongSheet), o.dongMayChu ? JSON.stringify(o.dongMayChu) : null, JSON.stringify(o.tieuDe || [])]);
+      } else if (o.t === 'xungdot_prune') {
+        await c.query("DELETE FROM sheet_xung_dot WHERE bang=$1 AND trang_thai='cho' AND NOT (id = ANY($2::text[]))", [o.bang, o.keep || []]);
       } else if (o.t === 'xungdot_del') {
         await c.query("DELETE FROM sheet_xung_dot WHERE bang=$1 AND id=$2 AND trang_thai='cho'", [o.bang, o.id]);
       } else if (o.t === 'xungdot_resolve') {

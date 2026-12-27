@@ -296,13 +296,23 @@ function sheetSync({ book, tab, csv, style, label }) {
   const wide = data.filter(x => x.r.length > hM.length);
   if (wide.length) return R(4, 'error', { message: 'Ô nằm ngoài cột tiêu đề ở dòng ' + wide.slice(0, 10).map(x => x.n).join(', ') });
   // dòng máy chủ theo ID (giữ thứ tự để ghép ID trùng lần lượt)
-  const byId = new Map();
-  for (let i = 2; i <= srvN; i++) { const row = s.rows[i - 1] || []; const id = disp(row[kM]).trim(); if (!id) continue; (byId.get(id) || byId.set(id, []).get(id)).push(i); }
+  const byId = new Map(), noIdPool = new Map();   // dòng máy chủ không ID: theo nội dung (đã có thì không báo)
+  for (let i = 2; i <= srvN; i++) {
+    const row = s.rows[i - 1] || []; const id = disp(row[kM]).trim();
+    if (!id) { const sig = JSON.stringify(trimTail(row.map(disp))); if (sig !== '[]') noIdPool.set(sig, (noIdPool.get(sig) || 0) + 1); continue; }
+    (byId.get(id) || byId.set(id, []).get(id)).push(i);
+  }
   const used = new Map(), adds = [], xd = [], same = [];
   const bang = label || (b.id === MAIN_ID() ? tab : b.name + '/' + tab);
   for (const { r } of data) {
     const id = String(r[kS] || '').trim();
-    if (!id) { xd.push({ id: '(trống)#' + crypto.createHash('sha1').update(JSON.stringify(r)).digest('hex').slice(0, 12), dongSheet: r, dongMayChu: null }); continue; }
+    if (!id) {
+      const sig = JSON.stringify(r), hid = '(trống)#' + crypto.createHash('sha1').update(sig).digest('hex').slice(0, 12);
+      const n = noIdPool.get(sig) || 0;
+      if (n > 0) { noIdPool.set(sig, n - 1); same.push(hid); }        // dòng không ID đã có y hệt trên máy chủ (nạp lần đầu)
+      else xd.push({ id: hid, dongSheet: r, dongMayChu: null });       // dòng không ID MỚI / đã sửa ở bản cũ → chờ anh xem
+      continue;
+    }
     const list = byId.get(id) || [], k = used.get(id) || 0; used.set(id, k + 1);
     if (k < list.length) {
       const srv = trimTail((s.rows[list[k] - 1] || []).map(disp));
@@ -312,7 +322,8 @@ function sheetSync({ book, tab, csv, style, label }) {
   b._src = 'sheet';
   try { for (const r of adds) s.appendRow(typeDisplayRow(r, s.textCols).map(codec.encCell)); } finally { b._src = null; }
   for (const x of xd) rt.pending.push({ t: 'xungdot', bang, id: x.id, dongSheet: x.dongSheet, dongMayChu: x.dongMayChu, tieuDe: hM });
-  for (const id of same) rt.pending.push({ t: 'xungdot_del', bang, id });
+  // mục chờ xem không còn đúng (Sheet đã trở lại giống máy chủ / dòng đã xoá trên Sheet) → bỏ; mục đã xử lý giữ làm lịch sử
+  rt.pending.push({ t: 'xungdot_prune', bang, keep: xd.map(x => x.id) });
   rt.flush();
   return R(0, 'ok', { added: adds.length, addedIds: adds.slice(0, 50).map(r => r[kS]), conflicts: xd.filter(x => x.dongMayChu).length,
     emptyId: xd.filter(x => !x.dongMayChu).length, same: same.length, sheetRows: data.length });
