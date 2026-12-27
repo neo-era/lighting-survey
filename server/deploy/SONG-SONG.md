@@ -21,7 +21,8 @@ Tra cứu: view `dong_du_lieu` (bang, ID, nguon, nhap_luc, …).
 - Bảng `sheet_anh_chup`: ảnh chụp từng dòng Sheet lần nhập/chấp nhận gần nhất (theo ID; ID trùng: `ID#2`…).
   - ID đã biết mà máy chủ không còn (đã xoá / đổi ID ở bản mới) → **không thêm lại**.
   - Bản mới sửa dòng gốc Sheet → **không** phải xung đột. Chỉ khi **chính Sheet đổi** so với ảnh chụp → `sheet_xung_dot` (kèm Sheet lúc nhập, Sheet bây giờ, máy chủ hiện tại; cờ "máy chủ đã sửa").
-  - Dòng không ID chưa có y hệt trên máy chủ → `sheet_xung_dot`.
+  - Dòng không ID: ảnh chụp khoá theo chữ ký nội dung (`(trống)#<băm>`, trùng thì `#2`…). Bản mới sửa → không báo; Sheet đổi nội dung → 1 mục chờ xem.
+    Mục dòng không ID **không có "Lấy theo Sheet"** (không biết nó ứng với trụ nào trên máy chủ → tránh trùng trụ): chỉ "Bỏ qua"; cần thì nhập tay ở bản mới hoặc bổ sung ID trên Sheet.
   - ⇒ Báo người dùng: **sửa/xoá ở app cũ không tự sang app mới** (chỉ hiện trong màn hình xem của quản trị).
 - Lỗi → tab đó **không đổi gì**, mã thoát: `4` (không đọc được / CSV không dựng lại trùng byte / ô ngoài cột / tiêu đề khác), `6` (Sheet mất cột ID / Sheet trống mà máy chủ còn dòng từ Sheet).
 - Ảnh Drive của dòng mới được tải về `/img/` ngay sau khi nhập.
@@ -36,6 +37,11 @@ sudo systemctl start lvp-apps-sheet-import.service                 # chạy ngay
 ```
 ⚠ **Khi anh khoá chia sẻ Sheet** (bỏ "ai có link cũng xem") CSV công bố/gviz sẽ không đọc được → chuyển job sang **Sheets API + service account**
 (`values.get` `UNFORMATTED_VALUE`, chia sẻ Sheet cho email service account quyền **Xem**; khoá JSON vào `secrets/ls_sheets_sa.json`).
+
+### ⚠ Phú Nhuận — sửa ô A1 trước khi mở cho Phú Nhuận
+Tab `PhuNhuan` trên Sheet có ô **A1 trống** (ID thật nằm ở cột A không tiêu đề; cột "ID" ở cuối hầu như trống) → hiện chỉ 33 dòng có ảnh chụp theo ID,
+còn lại khoá theo nội dung. **Anh sửa A1 = "ID" trên Sheet** (sửa Sheet — anh tự làm), rồi trên máy chủ nạp lại riêng tab này
+— báo em làm, giữ nguyên dòng `nguon='app'`; lần sync đầu sau đó khởi tạo ảnh chụp theo ID. Chưa sửa thì chưa mở bản mới cho Phú Nhuận.
 
 ## "Dữ liệu từ bản cũ cần xem" (quản trị viên)
 ☰ → mục **Bản máy chủ** → **Dữ liệu từ bản cũ cần xem** (số đỏ = số mục chờ). Mỗi mục so từng cột Máy chủ ↔ Sheet:

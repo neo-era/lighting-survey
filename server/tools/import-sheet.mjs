@@ -121,7 +121,10 @@ try {
     if (k < 0) continue;
     const seen = new Map(), ids = [], dongs = [];
     for (const r of s.rows.slice(1)) {
-      const d = tt((r || []).map(disp)); const id = String(d[k] || '').trim(); if (!id) continue;
+      const d = tt((r || []).map(disp)); if (!d.length) continue;
+      let id = String(d[k] || '').trim();
+      // dòng không ID: khoá theo chữ ký nội dung (giống job sheet-import)
+      if (!id) id = '(trống)#' + crypto.createHash('sha1').update(JSON.stringify(d)).digest('hex').slice(0, 12);
       const n = (seen.get(id) || 0) + 1; seen.set(id, n);
       ids.push(n > 1 ? id + '#' + n : id); dongs.push(JSON.stringify(d));
     }

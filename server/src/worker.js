@@ -153,6 +153,8 @@ function __xdHandle(d) {
   if (it.trang_thai !== 'cho') return jsonResponse({ status: 'error', message: 'Mục này đã được xử lý (' + it.trang_thai + ').' });
   var choice = String(d.choice || '');
   if (choice !== 'lay_sheet' && choice !== 'giu_may_chu') return jsonResponse({ status: 'error', message: 'Lựa chọn không hợp lệ' });
+  var isNoId = /^\\(trống\\)#/.test(String(it.id)) || it.ly_do === 'khong_id';
+  if (choice === 'lay_sheet' && isNoId) return jsonResponse({ status: 'error', message: 'Dòng không có ID: không tự thêm/ghi theo Sheet (tránh trùng trụ). Chọn "Bỏ qua"; cần thì nhập tay ở bản mới hoặc bổ sung ID trên Sheet.' });
   if (choice === 'lay_sheet') {
     var parts = String(it.bang).split('/'), tab = parts.pop();
     var ss = parts.length ? SpreadsheetApp.openById(__override.bookIdByName(parts.join('/'))) : SpreadsheetApp.getActiveSpreadsheet();
@@ -160,8 +162,7 @@ function __xdHandle(d) {
     if (!sh) return jsonResponse({ status: 'error', message: 'Không còn tab ' + tab });
     var vals = __override.typeRow(ss.getId(), tab, it.dong_sheet || []);
     var last = sh.getLastRow(), rowNum = -1;
-    var noId = /^\\(trống\\)#/.test(String(it.id));
-    if (!noId && it.dong_may_chu) {
+    if (it.dong_may_chu) {
       // ID trùng trên Sheet: "Q_5#2" = lần xuất hiện thứ 2 của Q_5 → sửa đúng dòng đó
       var mm = String(it.id).match(/^(.*)#(\\d+)$/), want = mm ? mm[1] : String(it.id), nth = mm ? Number(mm[2]) : 1, seen = 0;
       var hdr = sh.getRange(1, 1, 1, Math.max(1, sh.getLastColumn())).getValues()[0], kc = -1;
@@ -172,7 +173,7 @@ function __xdHandle(d) {
         for (var i = 0; i < ids.length; i++) if (String(ids[i][0]).trim() === want && ++seen === nth) { rowNum = i + 2; break; }
       }
       if (rowNum < 0) return jsonResponse({ status: 'error', message: 'Không tìm thấy dòng ' + it.id + ' trên máy chủ (đã đổi/xoá sau khi phát hiện) — không ghi. Bấm "Giữ bản máy chủ" hoặc tải lại.' });
-    } else rowNum = last + 1;   // dòng không ID / dòng đã xoá ở bản mới → thêm lại theo Sheet
+    } else rowNum = last + 1;   // dòng có ID đã xoá ở bản mới → thêm lại theo Sheet (1 lần; ảnh chụp cập nhật)
     __override.markSheet(ss.getId(), true);
     try {
       if (vals.length) sh.getRange(rowNum, 1, 1, vals.length).setValues([vals]);
@@ -312,7 +313,7 @@ function sheetSync({ book, tab, csv, style, label }) {
     if (!id) { const sig = JSON.stringify(trimTail(row.map(disp))); if (sig !== '[]') noIdPool.set(sig, (noIdPool.get(sig) || 0) + 1); continue; }
     (byId.get(id) || byId.set(id, []).get(id)).push(i);
   }
-  const used = new Map(), adds = [], xd = [], same = [], snaps = [];
+  const used = new Map(), usedNo = new Map(), adds = [], xd = [], same = [], snaps = [];
   const bang = label || (b.id === MAIN_ID() ? tab : b.name + '/' + tab);
   // ảnh chụp lần nhập trước: ID đã biết (kể cả đã xoá/đổi ở bản mới) + nội dung Sheet lúc đó
   const snap = new Map(call('snapList', { bang }).snaps);
@@ -321,10 +322,15 @@ function sheetSync({ book, tab, csv, style, label }) {
   for (const { r } of data) {
     const id = String(r[kS] || '').trim();
     if (!id) {
-      const sig = J(r), hid = '(trống)#' + crypto.createHash('sha1').update(sig).digest('hex').slice(0, 12);
+      // dòng không ID: khoá = chữ ký nội dung (+ lần xuất hiện) — ổn định qua các lần sync, không phụ thuộc vị trí.
+      // Đã có ảnh chụp → Sheet không đổi dòng này → bỏ qua (kể cả khi bản mới đã sửa dòng tương ứng).
+      const sig = J(r), h = crypto.createHash('sha1').update(sig).digest('hex').slice(0, 12);
+      const kk = (usedNo.get(h) || 0) + 1; usedNo.set(h, kk);
+      const key = '(trống)#' + h + (kk > 1 ? '#' + kk : '');
+      if (snap.has(key)) { same.push(key); continue; }
       const n = noIdPool.get(sig) || 0;
-      if (n > 0) { noIdPool.set(sig, n - 1); same.push(hid); }        // dòng không ID đã có y hệt trên máy chủ (nạp lần đầu)
-      else xd.push({ id: hid, dongSheet: r, dongMayChu: null, lyDo: 'khong_id' });   // dòng không ID MỚI / đã sửa ở bản cũ
+      if (n > 0) { noIdPool.set(sig, n - 1); same.push(key); snaps.push({ id: key, dong: r }); }   // có y hệt trên máy chủ → ghi nhận
+      else xd.push({ id: key, dongSheet: r, dongMayChu: null, lyDo: 'khong_id' });                  // dòng không ID mới / Sheet đã sửa
       continue;
     }
     const list = byId.get(id) || [], k = used.get(id) || 0; used.set(id, k + 1);

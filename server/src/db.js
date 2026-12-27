@@ -154,7 +154,7 @@ async function applyOps(pool, ops, opts) {
         await c.query("DELETE FROM sheet_xung_dot WHERE bang=$1 AND id=$2 AND trang_thai='cho'", [o.bang, o.id]);
       } else if (o.t === 'xungdot_resolve') {
         // xử lý xong → ảnh chụp = dòng Sheet hiện tại (Sheet đổi tiếp mới báo lại)
-        await c.query(`INSERT INTO sheet_anh_chup(bang,id,dong) SELECT bang, id, dong_sheet FROM sheet_xung_dot WHERE stt=$1 AND id NOT LIKE '(trống)#%'
+        await c.query(`INSERT INTO sheet_anh_chup(bang,id,dong) SELECT bang, id, dong_sheet FROM sheet_xung_dot WHERE stt=$1
           ON CONFLICT (bang,id) DO UPDATE SET dong=EXCLUDED.dong, luc=now()`, [o.stt]);
         await c.query('UPDATE sheet_xung_dot SET trang_thai=$2, xu_ly_boi=$3, xu_ly_luc=now() WHERE stt=$1', [o.stt, o.choice, o.by]);
       } else if (o.t === 'mail') {

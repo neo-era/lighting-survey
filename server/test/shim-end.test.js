@@ -31,6 +31,18 @@ test('so cột 3 bản (Sheet lúc nhập / bây giờ / máy chủ); cảnh bá
   const n = vm.runInContext('__xdDiff', c)({ tieu_de: ['ID', 'Tên trụ'], dong_may_chu: null, dong_sheet: ['', 'KHONG_ID'] });
   assert.match(n, /KHONG_ID/); assert.doesNotMatch(n, /<td>ID</);
 });
+test('mục dòng không ID: không có nút "Lấy theo Sheet" (tránh trùng trụ), chỉ "Bỏ qua"', () => {
+  const c = load(); const box = { innerHTML: '' };
+  c.document.getElementById = id => (id === 'xdList' ? box : null);
+  vm.runInContext('__xd', c).items = [
+    { stt: 1, bang: 'Quan1', id: '(trống)#abc', ly_do: 'khong_id', luc: '2026-12-27T00:00:00Z', tieu_de: ['ID', 'Tên trụ'], dong_sheet: ['', 'X'], dong_may_chu: null },
+    { stt: 2, bang: 'Hung', id: 'Q_1', ly_do: 'sheet_doi', luc: '2026-12-27T00:00:00Z', tieu_de: ['ID', 'G'], dong_sheet: ['Q_1', 'a'], dong_sheet_cu: ['Q_1', ''], dong_may_chu: ['Q_1', ''] }];
+  vm.runInContext('__xdRender()', c);
+  const parts = box.innerHTML.split('<div class="xd-it">');
+  assert.doesNotMatch(parts[1], /lay_sheet/); assert.match(parts[1], /Bỏ qua/); assert.match(parts[1], /tránh trùng trụ/);
+  assert.match(parts[2], /lay_sheet/);
+});
+
 test('build-frontend parallel: dòng nhỏ "Bản máy chủ — dữ liệu nhập ở đây không hiện ở bản cũ", không có băng rôn BẢN THỬ', () => {
   const root = '/tmp/ls-fe-test-root'; fs.rmSync(root, { recursive: true, force: true });
   const out = path.join(root, 'site', 'khaosat');

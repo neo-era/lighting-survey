@@ -48,7 +48,8 @@ function __xdRender() {
     var tieuDe = noId ? 'Dòng <b>không có ID</b> trên Sheet' : 'ID <b>' + __xdEsc(it.id) + '</b> — ' + (xoa ? 'bản cũ sửa dòng mà bản mới đã xoá' : 'Sheet đã sửa');
     return '<div class="xd-it"><div class="xd-h"><b>' + __xdEsc(it.bang) + '</b> · ' + tieuDe +
       ' · <span style="color:#64748b">' + __xdEsc(new Date(it.luc).toLocaleString('vi-VN')) + '</span></div>' + __xdDiff(it) +
-      '<div class="xd-b"><button class="btn btn-sm btn-primary" onclick="__xdResolve(' + it.stt + ',\'lay_sheet\')">' + (noId || xoa ? 'Thêm lại theo Sheet' : 'Lấy theo Sheet') + '</button> ' +
+      '<div class="xd-b">' + (noId ? '<div class="xd-w">Dòng không có ID: không tự thêm/ghi theo Sheet để tránh trùng trụ. Cần thì nhập tay ở bản mới hoặc bổ sung ID trên Sheet.</div>'
+        : '<button class="btn btn-sm btn-primary" onclick="__xdResolve(' + it.stt + ',\'lay_sheet\')">' + (xoa ? 'Thêm lại theo Sheet' : 'Lấy theo Sheet') + '</button> ') +
       '<button class="btn btn-sm btn-outline-secondary" onclick="__xdResolve(' + it.stt + ',\'giu_may_chu\')">' + (noId || xoa ? 'Bỏ qua' : 'Giữ bản máy chủ') + '</button></div></div>';
   }).join('');
 }

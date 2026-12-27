@@ -278,3 +278,30 @@ test('K9.14 /internal/sheet-sync từ chối tab tài khoản/nhật ký kể c�
   }
   assert.ok(!(await S.rows('TaiKhoan')).some(x => x[0] === 'x'));
 });
+
+test('K9.15 dòng KHÔNG ID: bản mới sửa → 0 mục; Sheet đổi → 1 mục, không có đường thêm trùng', async () => {
+  const base = row('', 'QUAN1_KHONG_ID');
+  await S.gas({ action: 'batch_import', sheet: 'Hung', rows: [base.concat(Array(31 - base.length).fill(''))] }, T);
+  sheet.Hung.push(base);
+  await sync();                                                     // ghi nhận ảnh chụp dòng không ID
+  const pend = async () => (await S.gas({ action: 'list_sheet_xung_dot' }, T)).items.filter(x => x.ly_do === 'khong_id');
+  const n0 = (await pend()).length;
+  // bản mới sửa dòng đó (theo tên, không ID)
+  assert.strictEqual((await S.gas({ action: 'full_update', sheet: 'Hung', id: '', tenTru: 'QUAN1_KHONG_ID', ghiChu: 'sửa ở bản mới', clientEpochSeen: Date.now() }, T)).status, 'ok');
+  for (let i = 0; i < 2; i++) await sync();
+  assert.strictEqual((await pend()).length, n0, 'bản mới sửa dòng không ID → không sinh mục');
+  // Sheet đổi chính dòng đó → đúng 1 mục, lặp không sinh thêm
+  const k = sheet.Hung.findIndex(x => x[1] === 'QUAN1_KHONG_ID'); sheet.Hung[k] = sheet.Hung[k].slice(); sheet.Hung[k][4] = 'sửa ở bản cũ';
+  for (let i = 0; i < 2; i++) await sync();
+  const items = (await pend()).filter(x => x.dong_sheet[1] === 'QUAN1_KHONG_ID');
+  assert.strictEqual(items.length, 1);
+  const count = async () => (await S.rows('Hung')).filter(x => x[1] === 'QUAN1_KHONG_ID').length;
+  const c0 = await count();
+  const r = await S.gas({ action: 'resolve_sheet_xung_dot', stt: items[0].stt, choice: 'lay_sheet' }, T);
+  assert.strictEqual(r.status, 'error'); assert.match(r.message, /không có ID/);
+  assert.strictEqual(await count(), c0, 'không thêm trụ trùng');
+  assert.strictEqual((await S.gas({ action: 'resolve_sheet_xung_dot', stt: items[0].stt, choice: 'giu_may_chu' }, T)).status, 'ok');
+  await sync();
+  assert.ok(!(await pend()).some(x => x.dong_sheet[1] === 'QUAN1_KHONG_ID'), 'đã bỏ qua → không báo lại');
+  assert.strictEqual(await count(), c0);
+});
