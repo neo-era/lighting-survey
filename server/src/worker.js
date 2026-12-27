@@ -160,11 +160,19 @@ function __xdHandle(d) {
     if (!sh) return jsonResponse({ status: 'error', message: 'Không còn tab ' + tab });
     var vals = __override.typeRow(ss.getId(), tab, it.dong_sheet || []);
     var last = sh.getLastRow(), rowNum = -1;
-    if (it.dong_may_chu && last >= 2) {
-      var ids = sh.getRange(2, 1, last - 1, 1).getValues();
-      for (var i = 0; i < ids.length; i++) if (String(ids[i][0]).trim() === String(it.id)) { rowNum = i + 2; break; }
-    }
-    if (rowNum < 0) rowNum = last + 1;
+    var noId = /^\\(trống\\)#/.test(String(it.id));
+    if (!noId && it.dong_may_chu) {
+      // ID trùng trên Sheet: "Q_5#2" = lần xuất hiện thứ 2 của Q_5 → sửa đúng dòng đó
+      var mm = String(it.id).match(/^(.*)#(\\d+)$/), want = mm ? mm[1] : String(it.id), nth = mm ? Number(mm[2]) : 1, seen = 0;
+      var hdr = sh.getRange(1, 1, 1, Math.max(1, sh.getLastColumn())).getValues()[0], kc = -1;
+      for (var h = 0; h < hdr.length; h++) if (String(hdr[h]).trim().toLowerCase() === 'id') { kc = h; break; }
+      if (kc < 0) return jsonResponse({ status: 'error', message: 'Tab ' + tab + ' không có cột ID — không ghi.' });
+      if (last >= 2) {
+        var ids = sh.getRange(2, kc + 1, last - 1, 1).getValues();
+        for (var i = 0; i < ids.length; i++) if (String(ids[i][0]).trim() === want && ++seen === nth) { rowNum = i + 2; break; }
+      }
+      if (rowNum < 0) return jsonResponse({ status: 'error', message: 'Không tìm thấy dòng ' + it.id + ' trên máy chủ (đã đổi/xoá sau khi phát hiện) — không ghi. Bấm "Giữ bản máy chủ" hoặc tải lại.' });
+    } else rowNum = last + 1;   // dòng không ID / dòng đã xoá ở bản mới → thêm lại theo Sheet
     __override.markSheet(ss.getId(), true);
     try {
       if (vals.length) sh.getRange(rowNum, 1, 1, vals.length).setValues([vals]);
@@ -267,8 +275,10 @@ const disp = v => { const d = codec.decCell(v); return d === '' || d === null ||
 const trimTail = a => { const x = a.slice(); while (x.length && (x[x.length - 1] === '' || x[x.length - 1] === null || x[x.length - 1] === undefined)) x.pop(); return x; };
 function typeDisplayRow(row, textCols) { return trimTail(row.map(v => String(v === null || v === undefined ? '' : v))).map((v, j) => textCols.has(j + 1) ? v : codec.inferCell(v)); }
 const keyIdx = h => h.findIndex(x => String(x || '').trim().toLowerCase() === 'id');
+const SYNC_DENY = new Set(['TaiKhoan', 'LichSu', 'VaiTro', 'NhomNguoiDung', 'Setting', 'Phan quyen', 'ApiKeys']);
 function sheetSync({ book, tab, csv, style, label }) {
   const R = (code, status, extra) => ({ body: JSON.stringify({ tab, code, status, ...extra }), type: 'application/json' });
+  if (SYNC_DENY.has(String(tab))) return R(0, 'deny', { message: 'Tab tài khoản/nhật ký/cài đặt — không nhập bổ sung' });
   const b = rt.book(book || MAIN_ID());
   if (!b) return R(4, 'error', { message: 'Không có bảng tính ' + book });
   const s = b.sheet(tab);
@@ -302,30 +312,49 @@ function sheetSync({ book, tab, csv, style, label }) {
     if (!id) { const sig = JSON.stringify(trimTail(row.map(disp))); if (sig !== '[]') noIdPool.set(sig, (noIdPool.get(sig) || 0) + 1); continue; }
     (byId.get(id) || byId.set(id, []).get(id)).push(i);
   }
-  const used = new Map(), adds = [], xd = [], same = [];
+  const used = new Map(), adds = [], xd = [], same = [], snaps = [];
   const bang = label || (b.id === MAIN_ID() ? tab : b.name + '/' + tab);
+  // ảnh chụp lần nhập trước: ID đã biết (kể cả đã xoá/đổi ở bản mới) + nội dung Sheet lúc đó
+  const snap = new Map(call('snapList', { bang }).snaps);
+  const seed = snap.size === 0;              // tab chưa có ảnh chụp (triển khai trước bản này) → lấy Sheet hiện tại làm mốc
+  const J = x => JSON.stringify(x);
   for (const { r } of data) {
     const id = String(r[kS] || '').trim();
     if (!id) {
-      const sig = JSON.stringify(r), hid = '(trống)#' + crypto.createHash('sha1').update(sig).digest('hex').slice(0, 12);
+      const sig = J(r), hid = '(trống)#' + crypto.createHash('sha1').update(sig).digest('hex').slice(0, 12);
       const n = noIdPool.get(sig) || 0;
       if (n > 0) { noIdPool.set(sig, n - 1); same.push(hid); }        // dòng không ID đã có y hệt trên máy chủ (nạp lần đầu)
-      else xd.push({ id: hid, dongSheet: r, dongMayChu: null });       // dòng không ID MỚI / đã sửa ở bản cũ → chờ anh xem
+      else xd.push({ id: hid, dongSheet: r, dongMayChu: null, lyDo: 'khong_id' });   // dòng không ID MỚI / đã sửa ở bản cũ
       continue;
     }
     const list = byId.get(id) || [], k = used.get(id) || 0; used.set(id, k + 1);
-    if (k < list.length) {
-      const srv = trimTail((s.rows[list[k] - 1] || []).map(disp));
-      if (JSON.stringify(srv) === JSON.stringify(r)) same.push(id); else xd.push({ id: k ? id + '#' + (k + 1) : id, dongSheet: r, dongMayChu: srv });
-    } else adds.push(r);
+    const key = k ? id + '#' + (k + 1) : id;            // ID trùng trên Sheet: lần xuất hiện thứ k+1
+    const old = snap.get(key);
+    const srv = k < list.length ? trimTail((s.rows[list[k] - 1] || []).map(disp)) : null;
+    if (old === undefined && !seed) {
+      if (srv === null) { adds.push(r); snaps.push({ id: key, dong: r }); }            // ID MỚI trên Sheet → thêm
+      else if (J(srv) === J(r)) { same.push(key); snaps.push({ id: key, dong: r }); }  // có sẵn (vd nạp trước khi có ảnh chụp)
+      else { xd.push({ id: key, dongSheet: r, dongMayChu: srv, lyDo: 'sheet_doi' }); }
+      continue;
+    }
+    if (old === undefined) {                             // khởi tạo ảnh chụp cho tab cũ
+      snaps.push({ id: key, dong: r });
+      if (srv === null) adds.push(r); else same.push(key);
+      continue;
+    }
+    if (J(old) === J(r)) { same.push(key); continue; }   // Sheet không đổi → bỏ qua (kể cả khi bản mới đã sửa / đã xoá dòng)
+    // CHÍNH Sheet đổi so với lần nhập trước → chờ anh xem; không ghi đè, không thêm lại dòng đã xoá ở bản mới
+    xd.push({ id: key, dongSheet: r, dongSheetCu: old, dongMayChu: srv, mayChuDaSua: srv !== null && J(srv) !== J(old),
+      lyDo: srv === null ? 'da_xoa_tren_may_chu' : 'sheet_doi' });
   }
   b._src = 'sheet';
   try { for (const r of adds) s.appendRow(typeDisplayRow(r, s.textCols).map(codec.encCell)); } finally { b._src = null; }
-  for (const x of xd) rt.pending.push({ t: 'xungdot', bang, id: x.id, dongSheet: x.dongSheet, dongMayChu: x.dongMayChu, tieuDe: hM });
+  for (const x of xd) rt.pending.push({ t: 'xungdot', bang, id: x.id, dongSheet: x.dongSheet, dongSheetCu: x.dongSheetCu, dongMayChu: x.dongMayChu, mayChuDaSua: x.mayChuDaSua, lyDo: x.lyDo, tieuDe: hM });
+  for (const x of snaps) rt.pending.push({ t: 'snap', bang, id: x.id, dong: x.dong });
   // mục chờ xem không còn đúng (Sheet đã trở lại giống máy chủ / dòng đã xoá trên Sheet) → bỏ; mục đã xử lý giữ làm lịch sử
   rt.pending.push({ t: 'xungdot_prune', bang, keep: xd.map(x => x.id) });
   rt.flush();
-  return R(0, 'ok', { added: adds.length, addedIds: adds.slice(0, 50).map(r => r[kS]), conflicts: xd.filter(x => x.dongMayChu).length,
+  return R(0, 'ok', { seeded: seed ? snaps.length : 0, added: adds.length, addedIds: adds.slice(0, 50).map(r => r[kS]), conflicts: xd.filter(x => x.dongMayChu).length,
     emptyId: xd.filter(x => !x.dongMayChu).length, same: same.length, sheetRows: data.length });
 }
 

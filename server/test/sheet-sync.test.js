@@ -200,3 +200,81 @@ test('K9.10 "Giữ bản máy chủ" rồi Sheet sửa tiếp dòng đó → m�
   assert.ok(it && it.trang_thai === 'cho' && it.dong_sheet[4] === 'lần 2');
   assert.doesNotMatch(await hungCsv(), /lần [12]/, 'máy chủ vẫn giữ bản của mình');
 });
+
+test('K9.11 (ca D) xoá ở bản mới một trụ gốc Sheet → job KHÔNG thêm lại; đổi ID → ID cũ không hiện lại', async () => {
+  // xoá Q_SHEET_3 (nhập từ Sheet ở K9.2) trên bản mới
+  assert.strictEqual((await S.gas({ action: 'delete_row', sheet: 'Hung', id: 'Q_SHEET_3', tenTru: 'D3', clientEpochSeen: Date.now() }, T)).status, 'ok');
+  // đổi ID của D2 (Q_2) trên bản mới
+  const q2 = sheet.Hung.find(x => x[0] === 'Q_2');
+  sheet.Hung.push(row('Q_RENAME', 'DOI_ID'));
+  await sync();                                            // Q_RENAME vào máy chủ
+  // bản mới đổi ID của dòng (sửa theo tên, ID để trống → ô ID bị xoá)
+  assert.strictEqual((await S.gas({ action: 'full_update', sheet: 'Hung', id: '', tenTru: 'DOI_ID', ghiChu: 'đổi ID', clientEpochSeen: Date.now() }, T)).status, 'ok');
+  assert.ok(!/\r\nQ_RENAME,/.test(await hungCsv()) && /DOI_ID,[^\r]*đổi ID/.test(await hungCsv()));
+  for (let i = 0; i < 2; i++) {
+    const r = await sync();
+    assert.strictEqual(r.added, 0, 'không thêm lại: ' + JSON.stringify(r.tabs.find(t => t.tab === 'Hung')));
+  }
+  const csv = await hungCsv();
+  assert.ok(!csv.includes('Q_SHEET_3'), 'dòng đã xoá không quay lại');
+  assert.ok(!/\r\nQ_RENAME,/.test(csv), 'ID cũ không hiện lại');
+  assert.ok(q2);
+  assert.ok(!(await S.gas({ action: 'list_sheet_xung_dot' }, T)).items.some(x => x.id === 'Q_SHEET_3' || x.id === 'Q_RENAME'), 'Sheet không đổi → không báo');
+  // Sheet SỬA dòng đã bị xoá ở bản mới → báo (lý do: đã xoá trên máy chủ), vẫn không tự thêm
+  const k = sheet.Hung.findIndex(x => x[0] === 'Q_SHEET_3'); sheet.Hung[k] = sheet.Hung[k].slice(); sheet.Hung[k][4] = 'bản cũ sửa sau khi bản mới xoá';
+  const r = await sync();
+  assert.strictEqual(r.added, 0);
+  const it = (await S.gas({ action: 'list_sheet_xung_dot' }, T)).items.find(x => x.id === 'Q_SHEET_3');
+  assert.ok(it && it.ly_do === 'da_xoa_tren_may_chu' && it.dong_may_chu === null && it.dong_sheet_cu, JSON.stringify(it));
+  assert.strictEqual((await S.gas({ action: 'resolve_sheet_xung_dot', stt: it.stt, choice: 'giu_may_chu' }, T)).status, 'ok');
+  await sync();
+  assert.ok(!(await hungCsv()).includes('Q_SHEET_3'));
+});
+
+test('K9.12 (ca E) sửa ở bản mới dòng gốc Sheet → KHÔNG báo xung đột; Sheet sửa sau đó → báo đủ 3 bản + cảnh báo máy chủ đã sửa', async () => {
+  sheet.Hung.push(row('Q_E', 'E1'));
+  await sync();
+  assert.strictEqual((await S.gas({ action: 'full_update', sheet: 'Hung', id: 'Q_E', tenTru: 'E1', ghiChu: 'sửa ở bản mới', clientEpochSeen: Date.now() }, T)).status, 'ok');
+  for (let i = 0; i < 2; i++) await sync();
+  assert.ok(!(await S.gas({ action: 'list_sheet_xung_dot' }, T)).items.some(x => x.id === 'Q_E'), 'bản mới sửa, Sheet không đổi → không phải xung đột');
+  assert.match(await hungCsv(), /Q_E,E1,[^\r]*sửa ở bản mới/);
+  const k = sheet.Hung.findIndex(x => x[0] === 'Q_E'); sheet.Hung[k] = sheet.Hung[k].slice(); sheet.Hung[k][4] = 'sửa ở bản cũ';
+  await sync();
+  const it = (await S.gas({ action: 'list_sheet_xung_dot' }, T)).items.find(x => x.id === 'Q_E');
+  assert.ok(it, 'Sheet đổi → báo');
+  assert.strictEqual(it.dong_sheet_cu[4] || '', '');
+  assert.strictEqual(it.dong_sheet[4], 'sửa ở bản cũ');
+  assert.strictEqual(it.dong_may_chu[4], 'sửa ở bản mới');
+  assert.strictEqual(it.may_chu_da_sua, true);
+  assert.match(await hungCsv(), /sửa ở bản mới/, 'chưa xử lý → máy chủ giữ nguyên');
+});
+
+test('K9.13 ID trùng: "Lấy theo Sheet" sửa ĐÚNG dòng thứ 2; không tìm thấy → từ chối rõ ràng', async () => {
+  sheet.Hung.push(row('Q_DUP', 'DUP_A'), row('Q_DUP', 'DUP_B'));
+  await sync();
+  const csv0 = await hungCsv();
+  assert.ok(csv0.includes('DUP_A') && csv0.includes('DUP_B'));
+  const k = sheet.Hung.findIndex(x => x[1] === 'DUP_B'); sheet.Hung[k] = sheet.Hung[k].slice(); sheet.Hung[k][4] = 'sửa dòng trùng thứ 2';
+  await sync();
+  const it = (await S.gas({ action: 'list_sheet_xung_dot' }, T)).items.find(x => x.id === 'Q_DUP#2');
+  assert.ok(it, 'mục Q_DUP#2');
+  const rs = await S.gas({ action: 'resolve_sheet_xung_dot', stt: it.stt, choice: 'lay_sheet' }, T);
+  assert.strictEqual(rs.status, 'ok', JSON.stringify(rs));
+  const rows = (await S.rows('Hung')).filter(x => x[0] === 'Q_DUP');
+  assert.deepStrictEqual(rows.map(x => [x[1], x[4] || '']), [['DUP_A', ''], ['DUP_B', 'sửa dòng trùng thứ 2']]);
+  // dòng thứ 2 bị xoá trên máy chủ trước khi bấm → từ chối
+  const j = sheet.Hung.findIndex(x => x[1] === 'DUP_B'); sheet.Hung[j] = sheet.Hung[j].slice(); sheet.Hung[j][4] = 'lần 2';
+  await sync();
+  const it2 = (await S.gas({ action: 'list_sheet_xung_dot' }, T)).items.find(x => x.id === 'Q_DUP#2');
+  assert.strictEqual((await S.gas({ action: 'delete_row', sheet: 'Hung', id: 'Q_DUP', tenTru: 'DUP_B', clientEpochSeen: Date.now() }, T)).status, 'ok');
+  const rr = await S.gas({ action: 'resolve_sheet_xung_dot', stt: it2.stt, choice: 'lay_sheet' }, T);
+  assert.strictEqual(rr.status, 'error'); assert.match(rr.message, /Không tìm thấy dòng Q_DUP#2/);
+});
+
+test('K9.14 /internal/sheet-sync từ chối tab tài khoản/nhật ký kể cả khi gọi thẳng', async () => {
+  for (const tab of ['TaiKhoan', 'LichSu', 'Setting']) {
+    const r = await S.app.inject({ method: 'POST', url: '/internal/sheet-sync', headers: { 'x-sync-key': 'k-test-sync' }, payload: JSON.stringify({ tab, csv: 'Tên đăng nhập,Mật khẩu\r\nx,y', style: 'pub' }) });
+    assert.strictEqual(JSON.parse(r.body).status, 'deny', tab);
+  }
+  assert.ok(!(await S.rows('TaiKhoan')).some(x => x[0] === 'x'));
+});

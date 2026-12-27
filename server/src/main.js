@@ -48,6 +48,7 @@ async function createServer(opts = {}) {
       if (msg.op === 'loadState') out = { books: await db.loadLive(pool), drive: await db.loadDrive(pool), kv: await db.loadKv(pool) };
       else if (msg.op === 'loadBook') out = (await db.loadBook(pool, a.id)) || {};
       else if (msg.op === 'applyOps') { const fail = appState.failNextApply; appState.failNextApply = false; await db.applyOps(pool, a.ops, { failForTest: fail }); out = { ok: true }; }
+      else if (msg.op === 'snapList') out = { snaps: await db.loadSnaps(pool, a.bang) };
       else if (msg.op === 'xdList') out = { items: await db.listXungDot(pool, !!a.all) };
       else if (msg.op === 'fetch') {
         try {

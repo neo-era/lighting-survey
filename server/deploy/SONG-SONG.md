@@ -17,7 +17,12 @@ Tra cứu: view `dong_du_lieu` (bang, ID, nguon, nhap_luc, …).
 ## Job nhập bổ sung `sheet-import` (Sheet → máy chủ, một chiều)
 - Container riêng `sheet-import` (mạng `egress` + `apps`), chạy bởi `lvp-apps-sheet-import.timer` mỗi 5 phút. **ls-api không có mạng ra ngoài.**
 - Đọc Sheet bằng **CSV công bố** (theo gid; tab chưa công bố → gviz theo tên). Không bao giờ đọc TaiKhoan, LichSu, VaiTro, NhomNguoiDung, Setting, Phan quyen, ApiKeys.
-- **Chỉ thêm** dòng có ID chưa có (`nguon='sheet'`). **Không xoá, không ghi đè.** Dòng đã có mà Sheet khác đi / dòng không ID → bảng `sheet_xung_dot`.
+- **Chỉ thêm** dòng có ID **chưa từng biết** (`nguon='sheet'`). **Không xoá, không ghi đè.**
+- Bảng `sheet_anh_chup`: ảnh chụp từng dòng Sheet lần nhập/chấp nhận gần nhất (theo ID; ID trùng: `ID#2`…).
+  - ID đã biết mà máy chủ không còn (đã xoá / đổi ID ở bản mới) → **không thêm lại**.
+  - Bản mới sửa dòng gốc Sheet → **không** phải xung đột. Chỉ khi **chính Sheet đổi** so với ảnh chụp → `sheet_xung_dot` (kèm Sheet lúc nhập, Sheet bây giờ, máy chủ hiện tại; cờ "máy chủ đã sửa").
+  - Dòng không ID chưa có y hệt trên máy chủ → `sheet_xung_dot`.
+  - ⇒ Báo người dùng: **sửa/xoá ở app cũ không tự sang app mới** (chỉ hiện trong màn hình xem của quản trị).
 - Lỗi → tab đó **không đổi gì**, mã thoát: `4` (không đọc được / CSV không dựng lại trùng byte / ô ngoài cột / tiêu đề khác), `6` (Sheet mất cột ID / Sheet trống mà máy chủ còn dòng từ Sheet).
 - Ảnh Drive của dòng mới được tải về `/img/` ngay sau khi nhập.
 - Tab không có cột ID (hiện nay: `DiaBan`, `OffsetPresets` có `id` thường — vẫn dùng được; danh sách thật in ở mỗi lần chạy `no_id`): **không nhập bổ sung**, không tự thêm cột vào Sheet — cần anh duyệt.
@@ -34,7 +39,7 @@ sudo systemctl start lvp-apps-sheet-import.service                 # chạy ngay
 
 ## "Dữ liệu từ bản cũ cần xem" (quản trị viên)
 ☰ → mục **Bản máy chủ** → **Dữ liệu từ bản cũ cần xem** (số đỏ = số mục chờ). Mỗi mục so từng cột Máy chủ ↔ Sheet:
-- **Lấy theo Sheet**: ghi nội dung Sheet vào máy chủ (dòng không ID: thêm vào máy chủ).
+- **Lấy theo Sheet**: ghi nội dung Sheet vào máy chủ (dòng không ID / đã xoá ở bản mới: thêm lại). Có cảnh báo vàng khi máy chủ đã sửa dòng (sẽ bị ghi đè). ID trùng `ID#2`: sửa đúng lần xuất hiện thứ 2; không tìm thấy → từ chối, không ghi.
 - **Giữ bản máy chủ**: bỏ qua thay đổi ở Sheet. Nếu Sheet sửa tiếp dòng đó → mở lại chờ xem.
 Mọi lựa chọn ghi nhật ký `LichSu` (`xung_dot_lay_sheet` / `xung_dot_giu_may_chu`).
 

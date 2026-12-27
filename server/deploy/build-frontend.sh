@@ -5,7 +5,8 @@
 set -euo pipefail
 REPO=$1; OUT=$2; MODE=${3:-}
 rm -rf "$OUT.tmp"; mkdir -p "$OUT.tmp"
-( cd "$REPO" && git ls-files -z | grep -zv -E '^(server/|tests/|tools/|docs/|\.github/|gas-khaosat\.js$|.*\.md$)' | xargs -0 cp --parents -t "$OUT.tmp" )
+# Không phục vụ: mã máy chủ, test, tài liệu, script dòng lệnh gọi GAS / công cụ (chạy bằng node), tệp dữ liệu/cấu hình
+( cd "$REPO" && git ls-files -z | grep -zv -E '^(server/|tests/|tools/|docs/|scripts/|redirect/|ho-so-shtt/|\.github/|gas-khaosat\.js$|.*\.md$|fill-marker-goc\.js$|import-[^/]*\.js$|update-lamp-match\.js$|record-trailer\.js$|config-traffic-lights\.js$|playwright\.config\.js$|vitest\.config\.js$|package(-lock)?\.json$|\.gitignore$|[^/]*\.(xlsx|doc|docx)$|__preview_pdf\.png$)' | xargs -0 cp --parents -t "$OUT.tmp" )
 cp "$REPO/server/deploy/ls-shim.js" "$REPO/server/deploy/ls-shim-end.js" "$OUT.tmp/"
 F="$OUT.tmp/index.html"
 grep -q "const KHAOSAT_GAS_URL = 'https://script.google.com" "$F"
@@ -32,5 +33,7 @@ s = s[:i] + banner + '\n<script src="ls-shim-end.js"></script>\n' + s[i:]
 open(p, 'w', encoding='utf-8').write(s)
 PY
 grep -q '/api/gas' "$F" && ! grep -q "script.google.com/macros" "$F"
-rm -rf "$OUT.old"; [ -d "$OUT" ] && mv "$OUT" "$OUT.old"; mv "$OUT.tmp" "$OUT"
+# bản trước để quay lui: để NGOÀI thư mục site (Caddy không phục vụ)
+PREV="${PREV_DIR:-$(dirname "$OUT")/../site-prev}/$(basename "$OUT")"; mkdir -p "$(dirname "$PREV")"
+rm -rf "$PREV" "$OUT.old"; [ -d "$OUT" ] && mv "$OUT" "$PREV"; mv "$OUT.tmp" "$OUT"
 echo "giao diện: $OUT ($(cd "$REPO" && git rev-parse --short HEAD))"

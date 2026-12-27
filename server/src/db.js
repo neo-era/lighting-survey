@@ -133,17 +133,25 @@ async function applyOps(pool, ops, opts) {
         else await c.query('INSERT INTO script_kv(scope,k,v) VALUES ($1,$2,$3) ON CONFLICT (scope,k) DO UPDATE SET v=EXCLUDED.v', [o.scope, o.k, String(o.v)]);
       } else if (o.t === 'xungdot') {
         // dòng Sheet khác máy chủ / dòng không ID — không ghi đè, chờ anh xem. Đã xử lý mà Sheet đổi tiếp → mở lại.
-        await c.query(`INSERT INTO sheet_xung_dot(bang,id,dong_sheet,dong_may_chu,tieu_de) VALUES ($1,$2,$3,$4,$5)
+        await c.query(`INSERT INTO sheet_xung_dot(bang,id,dong_sheet,dong_may_chu,tieu_de,dong_sheet_cu,may_chu_da_sua,ly_do) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
           ON CONFLICT (bang,id) DO UPDATE SET dong_may_chu=EXCLUDED.dong_may_chu, tieu_de=EXCLUDED.tieu_de,
+            dong_sheet_cu=EXCLUDED.dong_sheet_cu, may_chu_da_sua=EXCLUDED.may_chu_da_sua, ly_do=EXCLUDED.ly_do,
             trang_thai = CASE WHEN sheet_xung_dot.dong_sheet = EXCLUDED.dong_sheet THEN sheet_xung_dot.trang_thai ELSE 'cho' END,
             luc = CASE WHEN sheet_xung_dot.dong_sheet = EXCLUDED.dong_sheet THEN sheet_xung_dot.luc ELSE now() END,
             dong_sheet=EXCLUDED.dong_sheet`,
-          [o.bang, o.id, JSON.stringify(o.dongSheet), o.dongMayChu ? JSON.stringify(o.dongMayChu) : null, JSON.stringify(o.tieuDe || [])]);
+          [o.bang, o.id, JSON.stringify(o.dongSheet), o.dongMayChu ? JSON.stringify(o.dongMayChu) : null, JSON.stringify(o.tieuDe || []),
+           o.dongSheetCu ? JSON.stringify(o.dongSheetCu) : null, !!o.mayChuDaSua, o.lyDo || null]);
+      } else if (o.t === 'snap') {
+        await c.query(`INSERT INTO sheet_anh_chup(bang,id,dong) VALUES ($1,$2,$3) ON CONFLICT (bang,id) DO UPDATE SET dong=EXCLUDED.dong, luc=now()`,
+          [o.bang, o.id, JSON.stringify(o.dong)]);
       } else if (o.t === 'xungdot_prune') {
         await c.query("DELETE FROM sheet_xung_dot WHERE bang=$1 AND trang_thai='cho' AND NOT (id = ANY($2::text[]))", [o.bang, o.keep || []]);
       } else if (o.t === 'xungdot_del') {
         await c.query("DELETE FROM sheet_xung_dot WHERE bang=$1 AND id=$2 AND trang_thai='cho'", [o.bang, o.id]);
       } else if (o.t === 'xungdot_resolve') {
+        // xử lý xong → ảnh chụp = dòng Sheet hiện tại (Sheet đổi tiếp mới báo lại)
+        await c.query(`INSERT INTO sheet_anh_chup(bang,id,dong) SELECT bang, id, dong_sheet FROM sheet_xung_dot WHERE stt=$1 AND id NOT LIKE '(trống)#%'
+          ON CONFLICT (bang,id) DO UPDATE SET dong=EXCLUDED.dong, luc=now()`, [o.stt]);
         await c.query('UPDATE sheet_xung_dot SET trang_thai=$2, xu_ly_boi=$3, xu_ly_luc=now() WHERE stt=$1', [o.stt, o.choice, o.by]);
       } else if (o.t === 'mail') {
         await c.query('INSERT INTO mail_outbox(recipient,subject,body,sent,error) VALUES ($1,$2,$3,$4,$5)', [o.to, o.subject, o.body, !!o.sent, o.error || null]);
@@ -157,9 +165,13 @@ async function applyOps(pool, ops, opts) {
   } finally { c.release(); }
 }
 
+async function loadSnaps(pool, bang) {
+  const q = await pool.query('SELECT id, dong FROM sheet_anh_chup WHERE bang=$1', [bang]);
+  return q.rows.map(r => [r.id, r.dong]);
+}
 async function listXungDot(pool, all) {
-  const q = await pool.query(`SELECT stt, bang, id, luc, dong_sheet, dong_may_chu, tieu_de, trang_thai, xu_ly_boi, xu_ly_luc FROM sheet_xung_dot
+  const q = await pool.query(`SELECT stt, bang, id, luc, dong_sheet, dong_sheet_cu, dong_may_chu, may_chu_da_sua, ly_do, tieu_de, trang_thai, xu_ly_boi, xu_ly_luc FROM sheet_xung_dot
     ${all ? '' : "WHERE trang_thai='cho'"} ORDER BY luc DESC, stt DESC LIMIT 500`);
   return q.rows.map(r => ({ ...r, luc: r.luc.toISOString(), xu_ly_luc: r.xu_ly_luc ? r.xu_ly_luc.toISOString() : null }));
 }
-module.exports = { listXungDot, migrate, loadBook, loadLive, loadDrive, loadKv, applyOps, insertBook };
+module.exports = { loadSnaps, listXungDot, migrate, loadBook, loadLive, loadDrive, loadKv, applyOps, insertBook };

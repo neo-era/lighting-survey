@@ -3,10 +3,10 @@
 > 📢 **[Khảo sát chiếu sáng] Có thêm địa chỉ mới: https://khaosat.lavipco.com**
 >
 > App cũ (neo-era.github.io/lighting-survey) **vẫn dùng bình thường**, không thay đổi gì.
-> Địa chỉ mới chạy trên máy chủ của công ty, nhanh và ổn định hơn.
+> Địa chỉ mới chạy trên máy chủ của công ty.
 >
 > Lưu ý:
-> 1. **Dữ liệu nhập ở app cũ sẽ tự có ở app mới, chậm tối đa khoảng 5–10 phút.**
+> 1. **Trụ mới thêm ở app cũ sẽ tự có ở app mới (chậm khoảng 10 phút). Sửa hoặc xoá ở app cũ không tự cập nhật sang app mới.**
 > 2. **Dữ liệu nhập ở app mới KHÔNG hiện ở app cũ.** Mỗi đợt khảo sát, mọi người thống nhất dùng một app (anh sẽ báo).
 > 3. Lần đầu mở app mới phải **đăng nhập lại** (tài khoản, mật khẩu như cũ).
 > 4. Cài lên màn hình điện thoại:

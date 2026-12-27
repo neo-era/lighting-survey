@@ -109,6 +109,26 @@ try {
   if (ex.rows[0].n && !args.replace) throw new Error('Book ' + bookId + ' đã có dữ liệu — nạp vào bảng rỗng (hoặc --replace cho bản thử)');
   if (args.replace) await c.query('DELETE FROM ws_books WHERE id=$1', [bookId]);
   await db.insertBook(c, { id: bookId, name: bookName, sheets: sheets.map(s => ({ ...s, missing: undefined })) }, true, { nguon: 'sheet' });   // dữ liệu bản cũ
+  // ảnh chụp dòng Sheet lúc nạp (job sheet-import: chỉ báo khi CHÍNH Sheet đổi; ID đã biết không thêm lại)
+  const disp = v => { const d = codec.decCell(codec.encCell(v)); return d === '' || d === null || d === undefined ? '' : String(codec.displayCell(d)); };
+  const tt = a => { const x = a.slice(); while (x.length && x[x.length - 1] === '') x.pop(); return x; };
+  let nSnap = 0;
+  for (const s of sheets) {
+    if (!s.rows || !s.rows.length || s.missing) continue;
+    const bang = bookName === 'khaosat' ? s.name : bookName + '/' + s.name;
+    await c.query('DELETE FROM sheet_anh_chup WHERE bang=$1', [bang]);
+    const k = (s.rows[0] || []).findIndex(x => String(x || '').trim().toLowerCase() === 'id');
+    if (k < 0) continue;
+    const seen = new Map(), ids = [], dongs = [];
+    for (const r of s.rows.slice(1)) {
+      const d = tt((r || []).map(disp)); const id = String(d[k] || '').trim(); if (!id) continue;
+      const n = (seen.get(id) || 0) + 1; seen.set(id, n);
+      ids.push(n > 1 ? id + '#' + n : id); dongs.push(JSON.stringify(d));
+    }
+    if (ids.length) await c.query('INSERT INTO sheet_anh_chup(bang,id,dong) SELECT $1, x.i, x.d FROM unnest($2::text[], $3::jsonb[]) x(i,d) ON CONFLICT (bang,id) DO UPDATE SET dong=EXCLUDED.dong, luc=now()', [bang, ids, dongs]);
+    nSnap += ids.length;
+  }
+  console.log('ảnh chụp dòng Sheet:', nSnap);
   // đối chiếu: đọc lại trong cùng giao dịch
   for (const r of report) {
     if (!r.rows && r.rows !== 0) continue;

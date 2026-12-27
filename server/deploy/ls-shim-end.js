@@ -27,22 +27,29 @@ function __xdPost(body) {
 }
 function __xdIsAdmin() { try { return typeof hasPerm === 'function' && hasPerm('quan_tri'); } catch (e) { return false; } }
 function __xdDiff(it) {
-  var h = it.tieu_de || [], s = it.dong_sheet || [], m = it.dong_may_chu, n = Math.max(h.length, s.length, m ? m.length : 0), out = [];
+  // 3 bản: Sheet lúc nhập (cũ) · Sheet bây giờ (mới) · máy chủ hiện tại — chỉ hiện cột có khác
+  var h = it.tieu_de || [], s = it.dong_sheet || [], o = it.dong_sheet_cu, m = it.dong_may_chu;
+  var n = Math.max(h.length, s.length, o ? o.length : 0, m ? m.length : 0), out = [];
   for (var j = 0; j < n; j++) {
-    var a = m ? (m[j] || '') : null, b = s[j] || '';
-    if (m ? a !== b : b !== '') out.push('<tr><td>' + __xdEsc(h[j] || ('Cột ' + (j + 1))) + '</td><td>' + (m ? __xdEsc(a) : '<i>—</i>') + '</td><td><b>' + __xdEsc(b) + '</b></td></tr>');
+    var b = s[j] || '', a = o ? (o[j] || '') : null, c = m ? (m[j] || '') : null;
+    var khac = (a !== null && a !== b) || (c !== null && c !== b) || (a === null && c === null && b !== '');
+    if (!khac) continue;
+    out.push('<tr><td>' + __xdEsc(h[j] || ('Cột ' + (j + 1))) + '</td><td>' + (a === null ? '<i>—</i>' : __xdEsc(a)) + '</td><td><b>' + __xdEsc(b) + '</b></td><td>' +
+      (c === null ? '<i>' + (it.ly_do === 'da_xoa_tren_may_chu' ? 'đã xoá ở bản mới' : '—') + '</i>' : __xdEsc(c)) + '</td></tr>');
   }
-  return '<table class="xd-t"><tr><th>Cột</th><th>Máy chủ</th><th>Sheet (bản cũ)</th></tr>' + out.join('') + '</table>';
+  var warn = it.may_chu_da_sua ? '<div class="xd-w">⚠ Máy chủ đã sửa dòng này sau lần nhập — "Lấy theo Sheet" sẽ GHI ĐÈ chỉnh sửa ở máy chủ.</div>' : '';
+  return warn + '<table class="xd-t"><tr><th>Cột</th><th>Sheet lúc nhập</th><th>Sheet bây giờ</th><th>Máy chủ hiện tại</th></tr>' + out.join('') + '</table>';
 }
 function __xdRender() {
   var box = document.getElementById('xdList'); if (!box) return;
   if (!__xd.items.length) { box.innerHTML = '<p style="color:var(--muted,#64748b)">Không có dữ liệu nào chờ xem. 👍</p>'; return; }
   box.innerHTML = __xd.items.map(function (it) {
-    var noId = !it.dong_may_chu;
-    return '<div class="xd-it"><div class="xd-h"><b>' + __xdEsc(it.bang) + '</b> · ' + (noId ? 'Dòng <b>không có ID</b> trên Sheet' : 'ID <b>' + __xdEsc(it.id) + '</b> — Sheet khác máy chủ') +
+    var noId = it.ly_do === 'khong_id' || /^\(trống\)#/.test(String(it.id)), xoa = it.ly_do === 'da_xoa_tren_may_chu';
+    var tieuDe = noId ? 'Dòng <b>không có ID</b> trên Sheet' : 'ID <b>' + __xdEsc(it.id) + '</b> — ' + (xoa ? 'bản cũ sửa dòng mà bản mới đã xoá' : 'Sheet đã sửa');
+    return '<div class="xd-it"><div class="xd-h"><b>' + __xdEsc(it.bang) + '</b> · ' + tieuDe +
       ' · <span style="color:#64748b">' + __xdEsc(new Date(it.luc).toLocaleString('vi-VN')) + '</span></div>' + __xdDiff(it) +
-      '<div class="xd-b"><button class="btn btn-sm btn-primary" onclick="__xdResolve(' + it.stt + ',\'lay_sheet\')">' + (noId ? 'Thêm dòng này vào máy chủ' : 'Lấy theo Sheet') + '</button> ' +
-      '<button class="btn btn-sm btn-outline-secondary" onclick="__xdResolve(' + it.stt + ',\'giu_may_chu\')">' + (noId ? 'Bỏ qua' : 'Giữ bản máy chủ') + '</button></div></div>';
+      '<div class="xd-b"><button class="btn btn-sm btn-primary" onclick="__xdResolve(' + it.stt + ',\'lay_sheet\')">' + (noId || xoa ? 'Thêm lại theo Sheet' : 'Lấy theo Sheet') + '</button> ' +
+      '<button class="btn btn-sm btn-outline-secondary" onclick="__xdResolve(' + it.stt + ',\'giu_may_chu\')">' + (noId || xoa ? 'Bỏ qua' : 'Giữ bản máy chủ') + '</button></div></div>';
   }).join('');
 }
 function __xdLoad() {
@@ -69,6 +76,7 @@ function openSheetXungDot() {
     o.innerHTML = '<style>#xdOverlay{position:fixed;inset:0;z-index:100001;background:rgba(15,23,42,.45);display:flex;align-items:flex-start;justify-content:center;padding:24px 8px;overflow:auto}' +
       '#xdOverlay .xd-p{background:var(--card,#fff);color:var(--text,#0f172a);border-radius:12px;max-width:760px;width:100%;padding:16px}' +
       '#xdOverlay .xd-it{border:1px solid #cbd5e1;border-radius:8px;padding:8px;margin:8px 0}#xdOverlay .xd-t{width:100%;font-size:13px;margin:6px 0;border-collapse:collapse}' +
+      '#xdOverlay .xd-w{background:#fef3c7;color:#92400e;border-radius:6px;padding:4px 8px;font-size:13px;margin:4px 0}' +
       '#xdOverlay .xd-t td,#xdOverlay .xd-t th{border-bottom:1px solid #e2e8f0;padding:2px 6px;vertical-align:top;word-break:break-word}</style>' +
       '<div class="xd-p"><div style="display:flex;justify-content:space-between;align-items:center"><h5 style="margin:0">Dữ liệu từ bản cũ cần xem</h5>' +
       '<button class="btn btn-sm btn-light" onclick="document.getElementById(\'xdOverlay\').style.display=\'none\'">Đóng</button></div>' +
