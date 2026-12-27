@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lighting Survey đã chuyển sang khaosat.lavipco.com</title>
+<meta name="robots" content="noindex">
+<script>
+// BẢN NHÁP — chỉ đưa lên GitHub Pages (thay index.html/404.html) KHI anh Lâm duyệt ngày chuyển.
+// Chuyển sang máy chủ mới, GIỮ nguyên đường dẫn con + ?view=&m= (link chia sẻ / mã QR trụ) + #.
+(function () {
+  var BASE = '/lighting-survey';
+  var p = location.pathname;
+  if (p.indexOf(BASE) === 0) p = p.slice(BASE.length);
+  if (!p || p === '/index.html') p = '/';
+  // gỡ service worker + cache cũ để máy không mở lại bản cũ từ bộ nhớ đệm
+  try { navigator.serviceWorker && navigator.serviceWorker.getRegistrations().then(function (rs) { rs.forEach(function (r) { r.unregister(); }); }); } catch (e) {}
+  try { window.caches && caches.keys().then(function (ks) { ks.forEach(function (k) { caches.delete(k); }); }); } catch (e) {}
+  location.replace('https://khaosat.lavipco.com' + p + location.search + location.hash);
+})();
+</script>
+<noscript><meta http-equiv="refresh" content="0; url=https://khaosat.lavipco.com/"></noscript>
+</head>
+<body style="font-family:system-ui,sans-serif;padding:24px">
+<p>Ứng dụng khảo sát chiếu sáng đã chuyển sang <a href="https://khaosat.lavipco.com/">khaosat.lavipco.com</a>. Đang chuyển trang…</p>
+</body>
+</html>

@@ -48,6 +48,7 @@ async function fetchPub(gid) {
 
 const report = [];
 const sheets = [];
+const origP = {}, origG = {};
 for (const m of manifest) {
   if (skip.has(m.name)) { report.push({ tab: m.name, source: 'bỏ qua', rows: 0 }); continue; }
   let rows = null, source = '', original = null, originalGviz = null;
@@ -59,19 +60,27 @@ for (const m of manifest) {
   } else if (pubKey) {
     const r = await fetchPub(m.gid);
     if (r.ok) {
-      original = r.text;
+      original = r.text; origP[m.name] = r.text.replace(/(\r\n)+$/, '');
       rows = codec.parseCsv(r.text).map(trimRow);
       source = 'CSV công bố';
     } else if (args.gviz) {
       const g = await fetchGviz(m.name);
-      if (g.ok) { originalGviz = g.text; rows = codec.parseCsv(g.text).map(trimRow); source = 'gviz'; }
+      if (g.ok) { originalGviz = g.text; origG[m.name] = g.text.replace(/\n+$/, ''); rows = codec.parseCsv(g.text).map(trimRow); source = 'gviz'; }
       else source = 'KHÔNG LẤY ĐƯỢC (pub ' + r.status + ', gviz ' + g.status + ')';
     } else source = 'KHÔNG LẤY ĐƯỢC (HTTP ' + r.status + ')';
   }
   if (!rows) { report.push({ tab: m.name, source, rows: null }); sheets.push({ gid: m.gid, name: m.name, hidden: m.hidden, frozen: m.frozen, maxRows: m.maxRows, maxCols: m.maxCols, rows: [], missing: true }); continue; }
   // bỏ hàng trống cuối
   while (rows.length && rows[rows.length - 1].length === 0) rows.pop();
-  const sh = { gid: m.gid, name: m.name, hidden: m.hidden, frozen: m.frozen, maxRows: m.maxRows, maxCols: m.maxCols, rows };
+  // Lưu theo GIÁ TRỊ (số là number, ngày là Date) như Sheet, không lưu chuỗi hiển thị.
+  // Nguồn Sheets API (UNFORMATTED) đã có kiểu → giữ nguyên.
+  let textCols = [];
+  if (source !== 'Sheets API') {
+    const t = codec.typeRows(rows, { dataTab: String((rows[0] || [])[1] || '').trim() === 'Tên trụ' });
+    rows = t.rows; textCols = t.textCols;
+  }
+  const typed = rows.reduce((n, r, i) => n + (i ? r.filter(v => typeof v !== 'string').length : 0), 0);
+  const sh = { gid: m.gid, name: m.name, hidden: m.hidden, frozen: m.frozen, maxRows: m.maxRows, maxCols: m.maxCols, rows, textCols };
   // CSV: dựng lại phải trùng từng byte với bản gốc
   let byteOk = null;
   if (original !== null) {
@@ -82,12 +91,12 @@ for (const m of manifest) {
     byteOk = codec.renderGvizCsv(b.sheets[0]) === originalGviz.replace(/\n+$/, '');
   }
   const nonEmpty = rows.filter(r => r.length).length;
-  report.push({ tab: m.name, source, rows: rows.length, nonEmpty, byteOk, hash: sha(rows.map(rowKey).join('\n')) });
+  report.push({ tab: m.name, source, rows: rows.length, nonEmpty, byteOk, typed, hash: sha(rows.map(rowKey).join('\n')), vhash: sha(JSON.stringify(rows.map(r => r.map(codec.encCell)))) });
   sheets.push(sh);
 }
 
 const missing = report.filter(r => r.rows === null);
-console.table(report.map(r => ({ tab: r.tab, nguồn: r.source, hàng: r.rows, khớp_byte: r.byteOk })));
+console.table(report.map(r => ({ tab: r.tab, nguồn: r.source, hàng: r.rows, ô_có_kiểu: r.typed, khớp_byte: r.byteOk })));
 if (report.some(r => r.byteOk === false)) { console.error('DỪNG — CSV dựng lại không trùng bản gốc'); process.exit(3); }
 if (args['dry-run']) process.exit(0);
 
@@ -108,7 +117,11 @@ try {
     const back = []; for (const x of q.rows) { while (back.length < x.r - 1) back.push([]); back[x.r - 1] = x.vals; }
     r.dbRows = back.length;
     r.dbHash = sha(back.map(rowKey).join('\n'));
-    r.match = r.dbRows === r.rows && r.dbHash === r.hash;
+    // so theo GIÁ TRỊ (kiểu + nội dung) và theo chuỗi hiển thị
+    r.dbVhash = sha(JSON.stringify(back.map(row => (row || []).map(v => v))));
+    r.match = r.dbRows === r.rows && r.dbHash === r.hash && r.dbVhash === r.vhash;
+    // CSV dựng lại từ CSDL trùng byte bản gốc
+    if (r.byteOk !== null) { const bb = new Book({ id: 'x', name: 'x', sheets: [{ ...s, rows: back.map(row => (row || []).map(codec.decCell)) }] }); r.dbByteOk = (r.source === 'gviz' ? codec.renderGvizCsv(bb.sheets[0]) : codec.renderPubCsv(bb.sheets[0])) === (r.source === 'gviz' ? origG[r.tab] : origP[r.tab]); if (!r.dbByteOk) r.match = false; }
   }
   const bad = report.filter(r => r.match === false);
   if (bad.length) { console.table(bad); throw new Error('KHÔNG KHỚP — huỷ giao dịch'); }
@@ -120,8 +133,8 @@ try {
 } finally { c.release(); await pool.end(); }
 
 if (args.report) {
-  const md = ['| Tab | Nguồn | Hàng nguồn | Hàng CSDL | CSV dựng lại trùng byte | Hash từng hàng |', '|---|---|---|---|---|---|']
-    .concat(report.map(r => `| ${r.tab} | ${r.source} | ${r.rows ?? '—'} | ${r.dbRows ?? '—'} | ${r.byteOk === null || r.byteOk === undefined ? '—' : r.byteOk ? 'khớp' : 'LỆCH'} | ${r.match === undefined ? '—' : r.match ? 'khớp' : 'LỆCH'} |`));
+  const md = ['| Tab | Nguồn | Hàng nguồn | Hàng CSDL | CSV dựng lại trùng byte | Giá trị + hiển thị từng hàng | Ô số/ngày | CSV từ CSDL trùng byte |', '|---|---|---|---|---|---|---|---|']
+    .concat(report.map(r => `| ${r.tab} | ${r.source} | ${r.rows ?? '—'} | ${r.dbRows ?? '—'} | ${r.byteOk === null || r.byteOk === undefined ? '—' : r.byteOk ? 'khớp' : 'LỆCH'} | ${r.match === undefined ? '—' : r.match ? 'khớp' : 'LỆCH'} | ${r.typed ?? '—'} | ${r.dbByteOk === undefined ? '—' : r.dbByteOk ? 'khớp' : 'LỆCH'} |`));
   fs.writeFileSync(args.report, md.join('\n') + '\n');
   console.log('Đã ghi', args.report);
 }

@@ -41,6 +41,14 @@ function buildServices(rt, ctxRef) {
   const chain = function () { return this; };
 
   // ═════════ SpreadsheetApp ═════════
+  const { parseVnNumber } = require('./codec');
+  // Apps Script setValue(chuỗi) → Sheet tự đổi "10,85" thành số (trừ cột định dạng @)
+  const asEntered = (sheet, col, v) => {
+    // Chỉ đổi số nguyên / thập phân dấu phẩy (như Sheet vùng VN). Chuỗi có dấu chấm ("10.851") để
+    // nguyên chuỗi: Sheet coi "." là phân cách nghìn → 10851 làm hỏng toạ độ; normalize_coords xử lý sau.
+    if (typeof v === 'string' && !sheet.textCols.has(col) && /^[-+]?\d+(?:,\d+)?$/.test(v)) { const n = parseVnNumber(v); if (n !== null) return n; }
+    return encCell(v === null || v === undefined ? '' : v);
+  };
   function wrapRange(sheet, r, c, nr, nc) {
     if (!(r >= 1) || !(c >= 1)) throw new Error('Phạm vi tọa độ nằm ngoài kích thước của trang tính.');
     nr = nr === undefined ? 1 : nr; nc = nc === undefined ? 1 : nc;
@@ -56,12 +64,11 @@ function buildServices(rt, ctxRef) {
       setValues(v) {
         if (!Array.isArray(v) || v.length !== nr || v.some(x => !Array.isArray(x) || x.length !== nc))
           throw new Error('Số hàng hoặc cột trong dữ liệu không khớp với phạm vi. Dữ liệu có ' + (v && v.length) + ' nhưng phạm vi có ' + nr + '.');
-        sheet.write(r, c, v.map(row => row.map(encCell)));
+        sheet.write(r, c, v.map(row => row.map((x, j) => asEntered(sheet, c + j, x))));
         return R;
       },
       setValue(v) {
-        const vv = encCell(v === null || v === undefined ? '' : v);
-        const block = []; for (let i = 0; i < nr; i++) block.push(Array(nc).fill(vv));
+        const block = []; for (let i = 0; i < nr; i++) { const row = []; for (let j = 0; j < nc; j++) row.push(asEntered(sheet, c + j, v)); block.push(row); }
         sheet.write(r, c, block); return R;
       },
       clearContent() { sheet.clear(r, c, nr, nc); return R; },
@@ -82,7 +89,13 @@ function buildServices(rt, ctxRef) {
         rows.sort((a, b) => { for (const s of specs) { const k = s.column - c; const x = a[k], y = b[k]; if (x < y) return s.ascending === false ? 1 : -1; if (x > y) return s.ascending === false ? -1 : 1; } return 0; });
         R.setValues(rows); return R;
       },
-      setNumberFormat: chain, setNumberFormats: chain, setFontWeight: chain, setFontWeights: chain, setBackground: chain, setBackgrounds: chain,
+      setNumberFormat(f) {
+        let ch = false;
+        for (let j = 0; j < nc; j++) { const col = c + j; if (f === '@' ? !sheet.textCols.has(col) : sheet.textCols.has(col)) { ch = true; if (f === '@') sheet.textCols.add(col); else sheet.textCols.delete(col); } }
+        if (ch) sheet.book.touchMeta(sheet);
+        return R;
+      },
+      setNumberFormats: chain, setFontWeight: chain, setFontWeights: chain, setBackground: chain, setBackgrounds: chain,
       setHorizontalAlignment: chain, setVerticalAlignment: chain, setWrap: chain, setFontColor: chain, setFontSize: chain, setBorder: chain,
       setDataValidation: chain, setNote: chain, merge: chain, setFontFamily: chain, setWrapStrategy: chain, activate: chain,
       _sheet: sheet
@@ -116,12 +129,13 @@ function buildServices(rt, ctxRef) {
       getRangeList(list) {
         const rs = (list || []).map(a => S.getRange(a));
         const L = { getRanges: () => rs };
-        ['setNumberFormat', 'setFontWeight', 'setBackground', 'setHorizontalAlignment', 'setWrap', 'setFontColor'].forEach(k => { L[k] = () => L; });
+        ['setFontWeight', 'setBackground', 'setHorizontalAlignment', 'setWrap', 'setFontColor'].forEach(k => { L[k] = () => L; });
+        L.setNumberFormat = f => { rs.forEach(x => x.setNumberFormat(f)); return L; };
         L.clearContent = () => { rs.forEach(x => x.clearContent()); return L; };
         return L;
       },
       getDataRange() { return wrapRange(sheet, 1, 1, Math.max(1, sheet.lastRow()), Math.max(1, sheet.lastCol())); },
-      appendRow(vals) { sheet.appendRow((vals || []).map(encCell)); return S; },
+      appendRow(vals) { sheet.appendRow((vals || []).map((x, j) => asEntered(sheet, j + 1, x))); return S; },
       deleteRow(r) { if (r < 1 || r > sheet.maxRows()) throw new Error('Các hàng nằm ngoài giới hạn.'); sheet.deleteRows(r, 1); return S; },
       deleteRows(r, n) { sheet.deleteRows(r, n); return S; },
       insertRowsAfter(r, n) { sheet.insertRowsAfter(r, n); return S; },
@@ -141,7 +155,7 @@ function buildServices(rt, ctxRef) {
         while (db.sheet(name)) name = 'Bản sao ' + (k++) + ' của ' + sheet.name;
         const ns = db.addSheet(name);
         ns.write(1, 1, sheet.rows.map(r => (r || []).slice()));
-        ns.frozen = sheet.frozen; db.touchMeta(ns);
+        ns.frozen = sheet.frozen; ns.textCols = new Set(sheet.textCols); db.touchMeta(ns);
         return wrapSheet(ns);
       },
       activate: () => S, autoResizeColumns: () => S, autoResizeColumn: () => S, setColumnWidth: () => S, setColumnWidths: () => S,
@@ -272,11 +286,13 @@ function buildServices(rt, ctxRef) {
   };
 
   // ═════════ Properties / Cache / Lock ═════════
+  // AUTH_MODE đặt bằng biến môi trường thì luôn thắng (không tắt được kiểm quyền từ giao diện)
+  const forced = k => (k === 'AUTH_MODE' && process.env.AUTH_MODE) ? process.env.AUTH_MODE : undefined;
   const props = {
-    getProperty: k => (rt.props.has(k) ? rt.props.get(k) : null),
+    getProperty: k => (forced(k) !== undefined ? forced(k) : rt.props.has(k) ? rt.props.get(k) : null),
     setProperty(k, v) { rt.setProp(k, String(v)); return props; },
     deleteProperty(k) { rt.setProp(k, null); return props; },
-    getProperties: () => Object.fromEntries(rt.props),
+    getProperties: () => { const o = Object.fromEntries(rt.props); if (process.env.AUTH_MODE) o.AUTH_MODE = process.env.AUTH_MODE; return o; },
     setProperties(o) { Object.keys(o || {}).forEach(k => rt.setProp(k, String(o[k]))); return props; },
     getKeys: () => [...rt.props.keys()]
   };

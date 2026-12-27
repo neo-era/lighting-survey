@@ -32,13 +32,13 @@ docker build -q -f "$A/server/Dockerfile" --build-arg REVISION="$SHA" -t "lvp/ls
 echo "  lvp/ls-api:$SHA"
 
 echo "== compose"
-python3 - "$MODE" <<'PY'
+python3 - "$MODE" "$SHA" <<'PY'
 import sys, re
-mode = sys.argv[1]
+mode, sha = sys.argv[1], sys.argv[2]
 p = '/opt/lvp-apps/compose.yml'; s = open(p).read()
 svc = '''  ls-api:
     <<: *hard
-    image: lvp/ls-api:current
+    image: lvp/ls-api:%s
     environment:
       TZ: Asia/Ho_Chi_Minh
       DATABASE_URL_FILE: /run/secrets/ls_database_url
@@ -49,6 +49,7 @@ svc = '''  ls-api:
       PUBLIC_BASE_URL: https://khaosat.lavipco.com
       PUB_KEYS: 2PACX-1vRjBdN5epr38kL2jLituPUC4wJO_Ohr_AsFpzaZh6Azxxs_gkzGT5s3JiZ1uFkNQFP5epR2U_wYT6wT=1qZ5enFXSiDq23JPpgkng5q7bWNNQbeTqRxHDaHTbSf4,2PACX-1vRzNnhFDaoZgyX-jqCUuVkq0NsdqasekQd53CoaI3racianUs--NgA1ZWjkz1wKRoFrhmUuOaO2_7xA=1u1KIDPX5INt-9bI6EDK-K6VKSCJAoey7drElKW3rLS0
       SCHEDULER: "%s"
+      AUTH_MODE: "on"
       GAS_LOG: "1"
     secrets: [ls_database_url, ls_auth_hmac_key, ls_password_pepper]
     volumes: ["ls_images:/data/images", "ls_files:/data/files"]
@@ -59,7 +60,11 @@ svc = '''  ls-api:
     cpus: 1.0
     read_only: true
     cap_drop: [ALL]
-''' % ('off' if mode == 'trial' else 'on')
+''' % (sha, 'off' if mode == 'trial' else 'on')
+# ghim image theo digest (mục 10) — đổi digest = sửa có chủ đích
+PIN = {'caddy:2': 'caddy:2@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7',
+       'postgres:16-alpine': 'postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93'}
+for k, v in PIN.items(): s = re.sub(r'image: ' + re.escape(k) + r'(@sha256:[0-9a-f]+)?\n', 'image: ' + v + '\n', s)
 s = re.sub(r'  ls-api:\n(?:    .*\n|      .*\n)+', '', s)                       # thay khối cũ nếu có
 s = s.replace('\nsecrets:\n', '\n' + svc + 'secrets:\n', 1)
 for name in ['ls_database_url', 'ls_auth_hmac_key', 'ls_password_pepper']:
@@ -76,6 +81,12 @@ PY
 docker compose -p lvp-apps config -q && echo "  compose OK"
 for v in ls_images ls_files; do docker volume create "lvp-apps_$v" >/dev/null; done
 docker run --rm -v lvp-apps_ls_images:/a -v lvp-apps_ls_files:/b alpine chown 1000:1000 /a /b   # ls-api chạy user node (1000)
+
+echo "== script vận hành"
+install -m 755 "$A/server/deploy/backup.sh" "$B/scripts/backup.sh"
+install -m 755 "$A/server/deploy/restore-test.sh" "$B/scripts/restore-test.sh"
+install -m 755 "$A/server/deploy/rollback-khaosat.sh" "$B/scripts/rollback-khaosat.sh"
+sudo install -m 755 "$A/server/deploy/egress-fw.sh" /usr/local/sbin/lvp-apps-egress-fw.sh && sudo /usr/local/sbin/lvp-apps-egress-fw.sh
 
 echo "== giao diện"
 bash "$A/server/deploy/build-frontend.sh" "$A" "$B/site/khaosat" "$MODE"

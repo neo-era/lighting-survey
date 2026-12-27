@@ -13,10 +13,10 @@ async function migrate(pool) {
 async function loadBook(pool, id) {
   const b = await pool.query('SELECT id, name, live FROM ws_books WHERE id=$1', [id]);
   if (!b.rows.length) return null;
-  const sh = await pool.query('SELECT gid, name, idx, hidden, frozen, max_rows, max_cols FROM ws_sheets WHERE book_id=$1 ORDER BY idx', [id]);
+  const sh = await pool.query('SELECT gid, name, idx, hidden, frozen, max_rows, max_cols, text_cols FROM ws_sheets WHERE book_id=$1 ORDER BY idx', [id]);
   const rows = await pool.query('SELECT gid, r, vals FROM ws_rows WHERE book_id=$1 ORDER BY gid, r', [id]);
   const byGid = new Map();
-  for (const s of sh.rows) byGid.set(String(s.gid), { gid: Number(s.gid), name: s.name, hidden: s.hidden, frozen: s.frozen, maxRows: s.max_rows, maxCols: s.max_cols, rows: [] });
+  for (const s of sh.rows) byGid.set(String(s.gid), { gid: Number(s.gid), name: s.name, hidden: s.hidden, frozen: s.frozen, maxRows: s.max_rows, maxCols: s.max_cols, textCols: s.text_cols || [], rows: [] });
   for (const r of rows.rows) {
     const s = byGid.get(String(r.gid)); if (!s) continue;
     while (s.rows.length < r.r - 1) s.rows.push([]);
@@ -47,8 +47,8 @@ async function insertBook(c, book, live) {
   await c.query('DELETE FROM ws_sheets WHERE book_id=$1', [book.id]);
   let idx = 0;
   for (const s of book.sheets) {
-    await c.query('INSERT INTO ws_sheets(book_id,gid,name,idx,hidden,frozen,max_rows,max_cols) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
-      [book.id, s.gid, s.name, idx++, !!s.hidden, s.frozen || 0, s.maxRows || 0, s.maxCols || 0]);
+    await c.query('INSERT INTO ws_sheets(book_id,gid,name,idx,hidden,frozen,max_rows,max_cols,text_cols) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+      [book.id, s.gid, s.name, idx++, !!s.hidden, s.frozen || 0, s.maxRows || 0, s.maxCols || 0, s.textCols || []]);
     await upsertRows(c, book.id, s.gid, s.rows.map((v, i) => ({ r: i + 1, v })).filter(x => x.v && x.v.length));
   }
 }
@@ -65,11 +65,14 @@ async function upsertRows(c, bookId, gid, list) {
 }
 
 // ops: [{book, t:'row'|'del'|'ins'|'sheet'|'dropsheet', ...}] + {t:'file'|'copybook'|'kv'|'newbook'}
-async function applyOps(pool, ops) {
+async function applyOps(pool, ops, opts) {
   if (!ops.length) return;
   const c = await pool.connect();
   try {
     await c.query('BEGIN');
+    const liveCache = new Map();
+    const isLive = async id => { if (!liveCache.has(id)) { const q = await c.query('SELECT live FROM ws_books WHERE id=$1', [id]); liveCache.set(id, !!(q.rows[0] && q.rows[0].live)); } return liveCache.get(id); };
+    if (opts && opts.failForTest) throw new Error('lỗi giả lập ghi CSDL (kiểm thử)');
     let pend = null; // gom các op 'row' liên tiếp cùng sheet
     const flushPend = async () => {
       if (!pend) return;
@@ -77,6 +80,11 @@ async function applyOps(pool, ops) {
       for (const [r, v] of pend.map) (v && v.length ? up : del).push({ r, v });
       if (del.length) await c.query('DELETE FROM ws_rows WHERE book_id=$1 AND gid=$2 AND r = ANY($3::int[])', [pend.book, pend.gid, del.map(d => d.r)]);
       if (up.length) await upsertRows(c, pend.book, pend.gid, up);
+      if (await isLive(pend.book) && up.length) {
+        await c.query(`INSERT INTO ws_changes(book_id, sheet, op, r, vals)
+          SELECT $1, (SELECT name FROM ws_sheets WHERE book_id=$1 AND gid=$2), 'set', x.r, x.v FROM unnest($3::int[], $4::jsonb[]) AS x(r,v)`,
+          [pend.book, pend.gid, up.map(p => p.r), up.map(p => JSON.stringify(p.v))]);
+      }
       pend = null;
     };
     for (const o of ops) {
@@ -87,6 +95,9 @@ async function applyOps(pool, ops) {
       }
       await flushPend();
       if (o.t === 'del') {
+        if (await isLive(o.book)) await c.query(`INSERT INTO ws_changes(book_id, sheet, op, r, vals)
+          SELECT r.book_id, s.name, 'del', r.r, r.vals FROM ws_rows r JOIN ws_sheets s USING (book_id, gid)
+          WHERE r.book_id=$1 AND r.gid=$2 AND r.r >= $3::int AND r.r < $4::int`, [o.book, o.gid, o.r, o.r + o.n]);
         await c.query('DELETE FROM ws_rows WHERE book_id=$1 AND gid=$2 AND r >= $3::int AND r < $4::int', [o.book, o.gid, o.r, o.r + o.n]);
         await c.query('UPDATE ws_rows SET r = r + 100000000 WHERE book_id=$1 AND gid=$2 AND r >= $3::int', [o.book, o.gid, o.r + o.n]);
         await c.query('UPDATE ws_rows SET r = r - 100000000 - $3::int WHERE book_id=$1 AND gid=$2 AND r >= 100000000', [o.book, o.gid, o.n]);
@@ -95,9 +106,9 @@ async function applyOps(pool, ops) {
         await c.query('UPDATE ws_rows SET r = r - 100000000 + $3::int WHERE book_id=$1 AND gid=$2 AND r >= 100000000', [o.book, o.gid, o.n]);
       } else if (o.t === 'sheet') {
         const m = o.meta;
-        await c.query(`INSERT INTO ws_sheets(book_id,gid,name,idx,hidden,frozen,max_rows,max_cols) VALUES ($1,$2,$3,0,$4,$5,$6,$7)
-          ON CONFLICT (book_id,gid) DO UPDATE SET name=EXCLUDED.name, hidden=EXCLUDED.hidden, frozen=EXCLUDED.frozen, max_rows=EXCLUDED.max_rows, max_cols=EXCLUDED.max_cols`,
-          [o.book, m.gid, m.name, !!m.hidden, m.frozen || 0, m.maxRows || 0, m.maxCols || 0]);
+        await c.query(`INSERT INTO ws_sheets(book_id,gid,name,idx,hidden,frozen,max_rows,max_cols,text_cols) VALUES ($1,$2,$3,0,$4,$5,$6,$7,$8)
+          ON CONFLICT (book_id,gid) DO UPDATE SET name=EXCLUDED.name, hidden=EXCLUDED.hidden, frozen=EXCLUDED.frozen, max_rows=EXCLUDED.max_rows, max_cols=EXCLUDED.max_cols, text_cols=EXCLUDED.text_cols`,
+          [o.book, m.gid, m.name, !!m.hidden, m.frozen || 0, m.maxRows || 0, m.maxCols || 0, m.textCols || []]);
         if (o.order) for (let i = 0; i < o.order.length; i++) await c.query('UPDATE ws_sheets SET idx=$3 WHERE book_id=$1 AND gid=$2', [o.book, o.order[i], i]);
       } else if (o.t === 'dropsheet') {
         await c.query('DELETE FROM ws_sheets WHERE book_id=$1 AND gid=$2', [o.book, o.gid]);
@@ -105,7 +116,7 @@ async function applyOps(pool, ops) {
         await insertBook(c, o.data, o.live);
       } else if (o.t === 'copybook') {
         await c.query('INSERT INTO ws_books(id,name,live) VALUES ($1,$2,false)', [o.to, o.name]);
-        await c.query('INSERT INTO ws_sheets(book_id,gid,name,idx,hidden,frozen,max_rows,max_cols) SELECT $2,gid,name,idx,hidden,frozen,max_rows,max_cols FROM ws_sheets WHERE book_id=$1', [o.from, o.to]);
+        await c.query('INSERT INTO ws_sheets(book_id,gid,name,idx,hidden,frozen,max_rows,max_cols,text_cols) SELECT $2,gid,name,idx,hidden,frozen,max_rows,max_cols,text_cols FROM ws_sheets WHERE book_id=$1', [o.from, o.to]);
         await c.query('INSERT INTO ws_rows(book_id,gid,r,vals) SELECT $2,gid,r,vals FROM ws_rows WHERE book_id=$1', [o.from, o.to]);
       } else if (o.t === 'dropbook') {
         await c.query('DELETE FROM ws_books WHERE id=$1 AND NOT live', [o.id]);

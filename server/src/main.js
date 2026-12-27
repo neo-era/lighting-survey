@@ -29,6 +29,7 @@ async function createServer(opts = {}) {
     });
   }
 
+  const appState = {};
   // ── cầu đồng bộ cho worker ──
   const sab = new SharedArrayBuffer(4);
   const flag = new Int32Array(sab);
@@ -42,11 +43,11 @@ async function createServer(opts = {}) {
       const a = msg.args || {};
       if (msg.op === 'loadState') out = { books: await db.loadLive(pool), drive: await db.loadDrive(pool), kv: await db.loadKv(pool) };
       else if (msg.op === 'loadBook') out = (await db.loadBook(pool, a.id)) || {};
-      else if (msg.op === 'applyOps') { await db.applyOps(pool, a.ops); out = { ok: true }; }
+      else if (msg.op === 'applyOps') { const fail = appState.failNextApply; appState.failNextApply = false; await db.applyOps(pool, a.ops, { failForTest: fail }); out = { ok: true }; }
       else if (msg.op === 'fetch') {
         try {
           const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 60000);
-          const r = await fetch(a.url, { method: a.method, headers: a.headers, body: a.body, redirect: a.follow ? 'follow' : 'manual', signal: ctl.signal });
+          const r = await (opts.fetch || fetch)(a.url, { method: a.method, headers: a.headers, body: a.body, redirect: a.follow ? 'follow' : 'manual', signal: ctl.signal });
           clearTimeout(t);
           out = { status: r.status, text: await r.text(), headers: Object.fromEntries(r.headers.entries()) };
         } catch (e) { out = { error: String(e.message || e) }; }
@@ -98,10 +99,11 @@ async function createServer(opts = {}) {
 
   // ── hẹn giờ (thay trigger GAS) ──
   const lastRun = new Map();
-  async function tick() {
+  async function tick(nowArg, runner) {
+    const fired = [];
     try {
       const r = await pool.query("SELECT k, v FROM script_kv WHERE scope='trigger'");
-      const now = new Date();
+      const now = nowArg || new Date();
       const local = new Date(now.getTime() + codec.tzOffsetMin('Asia/Ho_Chi_Minh', now) * 60000);
       const H = local.getUTCHours(), D = local.getUTCDate(), dayKey = local.toISOString().slice(0, 10);
       for (const row of r.rows) {
@@ -112,13 +114,19 @@ async function createServer(opts = {}) {
         else if (t.everyHours) { key = Math.floor(now / (t.everyHours * 3600000)); due = true; }
         else if (t.monthDay) { due = D === t.monthDay && H === (t.hour || 0); key = dayKey; }
         else if (t.hour !== undefined) { due = H === t.hour; key = dayKey; }
-        if (!due || lastRun.get(t.id) === String(key)) continue;
+        if (!due) continue;
+        if (!lastRun.has(t.id)) { const q = await pool.query("SELECT v FROM script_kv WHERE scope='trigger_last' AND k=$1", [t.id]); if (q.rows[0]) lastRun.set(t.id, q.rows[0].v); }
+        if (lastRun.get(t.id) === String(key)) continue;
         lastRun.set(t.id, String(key));
-        const res = await run({ kind: 'run', fn: t.fn });
+        // lưu mốc trước khi chạy → khởi động lại trong cùng giờ không gửi thư lặp
+        await pool.query("INSERT INTO script_kv(scope,k,v) VALUES ('trigger_last',$1,$2) ON CONFLICT (scope,k) DO UPDATE SET v=EXCLUDED.v", [t.id, String(key)]);
+        fired.push(t.fn);
+        const res = runner ? await runner(t.fn) : await run({ kind: 'run', fn: t.fn });
         console.log('[trigger]', t.fn, res.error ? 'LỖI ' + res.error.split('\n')[0] : 'ok', res.ms + 'ms');
         if (t.at) await pool.query("DELETE FROM script_kv WHERE scope='trigger' AND k=$1", [t.id]);
       }
     } catch (e) { console.error('tick', e.message); }
+    return fired;
   }
   const timer = (opts.noScheduler || process.env.SCHEDULER === 'off') ? null : setInterval(tick, 60000);
 
@@ -145,9 +153,9 @@ async function createServer(opts = {}) {
     else if ((m = u.pathname.match(/^\/spreadsheets\/d\/([^/]+)\/gviz\/tq/))) q = { book: m[1], sheet: u.searchParams.get('sheet'), gid: u.searchParams.get('gid'), style: 'gviz' };
     else if ((m = u.pathname.match(/^\/spreadsheets\/d\/([^/]+)\/export/))) q = { book: m[1], gid: u.searchParams.get('gid'), style: 'pub' };
     if (!q) return rep.code(404).send('Link không thuộc bảng tính của app');
-    return reply(rep, await run({ kind: 'csv', ...q }));
+    return reply(rep, await run({ kind: 'csv', ...q, pub: true }));
   });
-  app.get('/api/csv/:tab', async (req, rep) => reply(rep, await run({ kind: 'csv', book: req.query.book || mainId(), sheet: req.params.tab, style: req.query.style === 'gviz' ? 'gviz' : 'pub' })));
+  app.get('/api/csv/:tab', async (req, rep) => reply(rep, await run({ kind: 'csv', book: req.query.book || mainId(), sheet: req.params.tab, style: req.query.style === 'gviz' ? 'gviz' : 'pub', pub: true })));
   app.get('/healthz', async (req, rep) => { await pool.query('SELECT 1'); return { ok: true }; });
   if (process.env.SERVE_IMAGES === '1') {
     app.get('/img/:name', async (req, rep) => {
@@ -159,6 +167,7 @@ async function createServer(opts = {}) {
 
   app.addHook('onClose', async () => { stopping = true; if (timer) clearInterval(timer); await worker.terminate(); await pool.end(); });
   app.runJob = (fn, args) => run({ kind: 'run', fn, args });
+  app.failNextApply = () => { appState.failNextApply = true; };
   app.pool = pool;
   app.tick = tick;
   return app;

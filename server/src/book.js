@@ -7,7 +7,7 @@
 function isEmpty(v) { return v === '' || v === null || v === undefined; }
 
 class Sheet {
-  constructor(book, { gid, name, rows = [], hidden = false, frozen = 0, maxRows, maxCols }) {
+  constructor(book, { gid, name, rows = [], hidden = false, frozen = 0, maxRows, maxCols, textCols }) {
     this.book = book;
     this.gid = gid;
     this.name = name;
@@ -16,6 +16,7 @@ class Sheet {
     this.frozen = frozen || 0;
     this._maxRows = maxRows || 0;
     this._maxCols = maxCols || 0;
+    this.textCols = new Set((textCols || []).map(Number));   // cột định dạng "@" (văn bản thuần) — số 1-based
   }
   lastRow() {
     for (let i = this.rows.length - 1; i >= 0; i--) {
@@ -93,7 +94,7 @@ class Sheet {
       this.book.op({ t: 'row', gid: this.gid, r: r + i, v: row });
     }
   }
-  meta() { return { gid: this.gid, name: this.name, hidden: this.hidden, frozen: this.frozen, maxRows: this._maxRows, maxCols: this._maxCols }; }
+  meta() { return { gid: this.gid, name: this.name, hidden: this.hidden, frozen: this.frozen, maxRows: this._maxRows, maxCols: this._maxCols, textCols: [...this.textCols].sort((a, b) => a - b) }; }
 }
 
 class Book {

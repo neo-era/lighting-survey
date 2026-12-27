@@ -71,7 +71,9 @@ const rt = {
       }
     }
     ops.push(...this.pending); this.pending = [];
-    if (ops.length) call('applyOps', { ops });
+    if (!ops.length) return;
+    try { call('applyOps', { ops }); }
+    catch (e) { this.needReload = true; throw new Error('Không ghi được vào CSDL — thao tác chưa được lưu: ' + e.message); }
   }
 };
 
@@ -96,6 +98,7 @@ function parseSheetUrl(url) {
 }
 
 function init() {
+  rt.books.clear(); rt.drive.clear(); rt.props.clear(); rt._trig.clear(); rt.pending = []; rt.needReload = false;
   const st = call('loadState', {});
   for (const d of st.books) { const b = new Book(d); b.live = true; rt.books.set(b.id, b); }
   for (const f of st.drive) rt.drive.set(f.id, f);
@@ -108,6 +111,8 @@ function init() {
     const f = process.env[k + '_FILE'];
     if (f && fs.existsSync(f)) { const v = fs.readFileSync(f, 'utf8').trim(); if (v) rt.props.set(k, v); }
   }
+  // Chế độ kiểm quyền ép từ biến môi trường (máy chủ: 'on' — mọi lệnh ghi phải có phiên đăng nhập)
+  if (process.env.AUTH_MODE) rt.props.set('AUTH_MODE', process.env.AUTH_MODE);
 }
 
 // ── Nạp mã GAS: bọc trong 1 hàm → mỗi lần gọi là bộ biến toàn cục mới ──
@@ -182,14 +187,26 @@ function handle(msg) {
     }
     throw new Error('Yêu cầu không hợp lệ');
   } catch (e) {
-    // Lỗi xảy ra giữa chừng: vẫn ghi phần đã đổi (GAS cũng không hoàn tác ô đã ghi)
-    try { rt.flush(); } catch (e2) { console.error('flush lỗi', e2); }
+    // Lỗi giữa chừng: vẫn ghi phần đã đổi (GAS cũng không hoàn tác ô đã ghi). Ghi CSDL lỗi → nạp lại
+    // toàn bộ trạng thái từ CSDL để RAM không lệch với dữ liệu đã lưu.
+    if (!rt.needReload) { try { rt.flush(); } catch (e2) { console.error('flush lỗi', e2.message); } }
+    if (rt.needReload) { try { init(); } catch (e3) { console.error('nạp lại lỗi', e3.message); } }
     return { error: String(e && e.stack || e) };
   }
 }
 
 // CSV giống Google: pub (theo gid) / gviz (theo tên tab)
-function csv({ book, gid, sheet, style }) {
+// Tab được đọc công khai qua /api/csv: tab dữ liệu trụ (tiêu đề cột B = "Tên trụ") + tab app đọc qua CSV.
+// Không bao giờ: tài khoản, nhật ký, phân quyền, cài đặt, tab ẩn (bản chụp khôi phục), book không đang dùng.
+const CSV_PUBLIC_EXTRA = new Set(['SuCo', 'BaoTri', 'NhiemVu']);
+const CSV_DENY = new Set(['TaiKhoan', 'LichSu', 'VaiTro', 'NhomNguoiDung', 'Setting', 'Phan quyen', 'ApiKeys', 'OffsetPresets', 'DuongVe', 'DiaBan']);
+function csvAllowed(b, s) {
+  if (!b.live || !s || s.hidden || CSV_DENY.has(s.name) || /^_/.test(s.name)) return false;
+  if (CSV_PUBLIC_EXTRA.has(s.name)) return true;
+  const h = s.rows[0] || [];
+  return String(h[1] || '').trim() === 'Tên trụ' && String(h[0] || '').trim() === 'ID';
+}
+function csv({ book, gid, sheet, style, pub }) {
   const b = rt.book(book || MAIN_ID());
   if (!b) return { status: 404, body: 'Không có bảng tính', type: 'text/plain' };
   let s = null;
@@ -200,6 +217,7 @@ function csv({ book, gid, sheet, style }) {
     // gviz: tab sai → Google trả tab đầu (đã ghi nhận trong gas-khaosat.js); pub: lỗi
     if (style === 'gviz') s = b.sheets[0]; else return { status: 400, body: 'Không tìm thấy trang tính', type: 'text/plain' };
   }
+  if (pub && !csvAllowed(b, s)) return { status: 403, body: 'Không được đọc tab này', type: 'text/plain; charset=utf-8' };
   const body = style === 'gviz' ? codec.renderGvizCsv(s) : codec.renderPubCsv(s);
   return { body, type: 'text/csv; charset=utf-8' };
 }

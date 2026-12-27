@@ -37,6 +37,9 @@ function fixtureBooks() {
         ['Hung', 'Gò Vấp (Hùng)', 'https://docs.google.com/spreadsheets/d/' + MAIN + '/gviz/tq?tqx=out:csv&sheet=Hung', 'H', 'HCM', '', '', '2026-11-01T00:00:00Z', 'admin', 'active']] },
       { gid: 222, name: 'TaiKhoan', rows: [['Tên đăng nhập', 'Mật khẩu', 'Họ tên', 'Vai trò', 'Vùng', 'Nhóm', 'Trạng thái', 'Hết hạn', 'Đăng nhập cuối', 'Phiên', 'UID', 'Đổi MK'],
         ['admin', 'Admin@123', 'Quản trị', 'admin'], ['hung', 'Hung@123', 'Ngô Kim Hùng', 'user', 'Hung']] },
+      { gid: 444, name: 'Setting', rows: [['Key', 'Value', 'Ghi chú'], ['email_enabled', 'true'], ['daily_report_enabled', 'true'], ['email_recipients', 'ks@example.com']] },
+      { gid: 1433439375, name: 'OffsetPresets', rows: [['id', 'name', 'region', 'dE', 'dN', 'cm', 'k0', 'verify', 'createdBy', 'createdAt'], ['tham_luong', '📍 Tham Lương', 'Bình Tân', -391.75, 223.86, 105.75, 0.9999, '10 điểm', 'admin', '2026-08-05T10:00:00Z']] },
+      { gid: 1161779807, name: 'LichSu', rows: [['Thời gian', 'Người thực hiện', 'Thao tác', 'ID', 'Tên trụ', 'Chi tiết'], ['2026-12-01 08:00:00', 'admin', 'edit', 'Q_1', 'D1', '{}']] },
       { gid: 1918026795, name: 'SuCo', rows: [['ID', 'Thời gian', 'Tên trụ', 'ID trụ', 'Lat', 'Lon', 'Tủ điều khiển', 'Đường', 'Phường/Xã', 'Loại sự cố', 'Mức độ', 'Mô tả', 'Ảnh', 'Người báo cáo', 'Trạng thái', 'Người xử lý', 'Ghi chú xử lý']] },
     ]
   }, {
@@ -44,7 +47,7 @@ function fixtureBooks() {
   }];
 }
 
-async function startServer(dbName, books) {
+async function startServer(dbName, books, opts = {}) {
   const url = await freshDb(dbName);
   const pool = new Pool({ connectionString: url, max: 1 });
   await db.migrate(pool);
@@ -52,16 +55,26 @@ async function startServer(dbName, books) {
   for (const b of books || fixtureBooks()) await db.insertBook(c, b, true);
   c.release(); await pool.end();
   process.env.GAS_LOG = '0';
+  process.env.AUTH_MODE = opts.authMode === undefined ? 'on' : opts.authMode;
   process.env.IMAGE_DIR = path.join('/tmp', dbName + '-img');
   process.env.FILE_DIR = path.join('/tmp', dbName + '-files');
   process.env.PUB_KEYS = '2PACX-MAIN=' + MAIN + ',2PACX-CG=' + CANGIUOC;
-  const app = await createServer({ databaseUrl: url, gasFile: path.join(__dirname, '..', '..', 'gas-khaosat.js'), noScheduler: true });
+  const app = await createServer({ databaseUrl: url, gasFile: path.join(__dirname, '..', '..', 'gas-khaosat.js'), noScheduler: true, fetch: opts.fetch });
   const gas = async (payload, token) => {
     const body = Object.assign({}, payload, token ? { token } : {});
     const r = await app.inject({ method: 'POST', url: '/api/gas', payload: JSON.stringify(body), headers: { 'content-type': 'text/plain;charset=utf-8' } });
     try { return JSON.parse(r.body); } catch (e) { return { raw: r.body }; }
   };
-  return { app, gas, url };
+  const { Pool: P2 } = require('pg');
+  const qpool = new P2({ connectionString: url, max: 2 });
+  app.addHook('onClose', async () => { await qpool.end(); });
+  // đọc nhanh 1 tab từ CSDL (giá trị đã giải mã)
+  const rows = async name => {
+    const q = await qpool.query("SELECT r.r, r.vals FROM ws_rows r JOIN ws_sheets s USING (book_id, gid) WHERE s.book_id=$1 AND s.name=$2 ORDER BY r.r", [MAIN, name]);
+    return q.rows.map(x => x.vals);
+  };
+  const sql = (t, a) => qpool.query(t, a);
+  return { app, gas, url, rows, sql };
 }
 
 module.exports = { startServer, freshDb, fixtureBooks, HEADER, MAIN, CANGIUOC, tru };

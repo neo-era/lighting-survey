@@ -138,4 +138,45 @@ function parseCsv(text) {
   return rows;
 }
 
-module.exports = { encCell, decCell, encRow, decRow, formatDate, tzOffsetMin, displayCell, renderPubCsv, renderGvizCsv, parseCsv };
+// Chuỗi người dùng nhập → số như Sheet locale vi_VN ("10,85", "1.234,5", "-3"); không phải số → null
+const NUM_RX = /^[-+]?(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d+)?$/;
+function parseVnNumber(str) {
+  if (typeof str !== 'string') return null;
+  const t = str.trim();
+  if (!t || !NUM_RX.test(t)) return null;
+  const n = Number(t.replace(/\./g, '').replace(',', '.'));
+  return isFinite(n) ? n : null;
+}
+// Ô đọc từ CSV hiển thị → kiểu Sheet lưu thật, CHỈ khi hiển thị lại trùng nguyên văn (giữ CSV trùng byte)
+const DT_RX = /^(\d{2})\/(\d{2})\/(\d{4})(?: (\d{2}):(\d{2}):(\d{2}))?$/;
+function inferCell(str) {
+  if (typeof str !== 'string' || str === '') return str;
+  const n = parseVnNumber(str);
+  if (n !== null && displayCell(n) === str) return n;
+  const m = str.match(DT_RX);
+  if (m) {
+    const d = new Date(Date.UTC(+m[3], +m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)) - 7 * 3600000);
+    if (!isNaN(d) && displayCell(d) === str) return d;
+  }
+  if (str === 'TRUE') return true;
+  if (str === 'FALSE') return false;
+  return str;
+}
+
+// Cột chữ — khớp _TEXT_COLS trong gas-khaosat.js (v212): Sheet đặt định dạng "@" nên "1" vẫn là chuỗi.
+const TEXT_HEADERS = ['ID', 'Tên trụ', 'Ghi chú', 'Người KS', 'Tủ điều khiển', 'Loại trụ', 'Loại cần', 'Loại đèn', 'Công suất',
+  'Marker gốc', 'Mã PE', 'Đường', 'Phường/ Xã', 'Số nhà', 'Cáp specification', 'Trạng thái cải tạo', 'Phase electric', 'Loại cáp', 'Chế độ GPS'];
+const _nh = h => String(h || '').trim().toLowerCase().normalize('NFC');
+const TEXT_SET = new Set(TEXT_HEADERS.map(_nh));
+// Chuỗi hiển thị (CSV) → giá trị như Sheet lưu: số/ngày/bool ở cột thường, chuỗi ở cột chữ + hàng tiêu đề.
+// Chỉ đổi khi hiển thị lại trùng nguyên văn → CSV dựng lại vẫn trùng từng byte.
+function typeRows(rows, { dataTab = true } = {}) {
+  const hdr = rows[0] || [];
+  const textCols = [];
+  if (dataTab) hdr.forEach((h, j) => { if (TEXT_SET.has(_nh(h))) textCols.push(j + 1); });
+  const tset = new Set(textCols);
+  const out = rows.map((r, i) => i === 0 ? r.slice() : r.map((v, j) => tset.has(j + 1) ? v : inferCell(v)));
+  return { rows: out, textCols };
+}
+
+module.exports = { typeRows, TEXT_HEADERS, parseVnNumber, inferCell, encCell, decCell, encRow, decRow, formatDate, tzOffsetMin, displayCell, renderPubCsv, renderGvizCsv, parseCsv };
