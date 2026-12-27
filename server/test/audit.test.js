@@ -26,6 +26,9 @@ test('1. /api/csv chặn TaiKhoan, LichSu, Setting… (cả /api/csv/<tab> lẫn
     assert.strictEqual(g.statusCode, 403, tab + ' gviz');
     assert.ok(!/Admin@123|Mật khẩu/.test(g.body));
   }
+  // tab nhạy cảm CHƯA có trên máy chủ (VaiTro): vẫn 403, không rơi về tab đầu
+  assert.strictEqual((await get('/api/csv?u=' + enc('https://docs.google.com/spreadsheets/d/' + MAIN + '/gviz/tq?tqx=out:csv&sheet=VaiTro'))).statusCode, 403);
+  assert.strictEqual((await get('/api/csv/VaiTro')).statusCode, 403);
   const p = await get('/api/csv?u=' + enc('https://docs.google.com/spreadsheets/d/e/2PACX-MAIN/pub?gid=222&single=true&output=csv'));
   assert.strictEqual(p.statusCode, 403, 'pub theo gid của TaiKhoan');
 });

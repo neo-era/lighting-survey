@@ -213,6 +213,8 @@ function csv({ book, gid, sheet, style, pub }) {
   if (sheet) s = b.sheet(sheet);
   else if (gid !== undefined && gid !== null && gid !== '') s = b.sheetByGid(gid);
   else s = b.sheets[0];
+  // Tên tab nhạy cảm bị chặn kể cả khi tab chưa có ở đây (không để gviz rơi về tab đầu, gây hiểu lầm)
+  if (pub && sheet && CSV_DENY.has(String(sheet))) return { status: 403, body: 'Không được đọc tab này', type: 'text/plain; charset=utf-8' };
   if (!s) {
     // gviz: tab sai → Google trả tab đầu (đã ghi nhận trong gas-khaosat.js); pub: lỗi
     if (style === 'gviz') s = b.sheets[0]; else return { status: 400, body: 'Không tìm thấy trang tính', type: 'text/plain' };
