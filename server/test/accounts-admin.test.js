@@ -13,7 +13,8 @@ let A, url, pool, ck = '', csrf = '';
 const META = { roles: [{ ma: 'admin', ten: 'Quản trị' }, { ma: 'user', ten: 'Khảo sát viên' }], groups: [{ ma: 'G2', ten: 'Gói 2' }], diaBan: ['Hung', 'Quan1'] };
 process.env.ACCOUNTS_META_KEY = 'k-meta-admin';
 // ls-api giả: danh mục chỉ trả khi có khoá chỉ đọc riêng (x-meta-key), không nhận khoá job sheet-import
-const fakeFetch = async (u, o = {}) => /khaosat-meta/.test(u) && (o.headers || {})['x-meta-key'] === 'k-meta-admin'
+let lsBusy = false;
+const fakeFetch = async (u, o = {}) => lsBusy ? Promise.reject(new Error('timeout')) : /khaosat-meta/.test(u) && (o.headers || {})['x-meta-key'] === 'k-meta-admin'
   ? new Response(JSON.stringify(META), { headers: { 'content-type': 'application/json' } }) : new Response('{"status":"forbidden"}', { status: 403 });
 const call = async (method, u, body, h = {}) => {
   const r = await A.inject({ method, url: u, payload: body ? JSON.stringify(body) : undefined, headers: Object.assign({ 'content-type': 'application/json', origin: ORIGIN, cookie: ck, 'x-csrf-token': csrf }, h) });
@@ -141,4 +142,12 @@ test('B8. chặn dò lưu bền (khởi động lại vẫn chặn); ngưỡng I
   assert.deepStrictEqual(all, ['co_gach'], JSON.stringify(all));
   assert.strictEqual((await call('GET', '/api/users?q=%25')).j.users.length, 0);
   assert.ok((await pool.query("SELECT count(*)::int n FROM dang_nhap_sai")).rows[0].n > 0);
+});
+
+test('B9. ls-api bận (job nhập Sheet) → vẫn có danh mục khaosat từ bản tốt gần nhất', async () => {
+  lsBusy = true;
+  try {
+    const a = (await call('GET', '/api/apps')).j.apps.find(x => x.ma === 'khaosat');
+    assert.ok(a.meta && a.meta.roles.some(r => r.ma === 'admin') && a.meta.diaBan.includes('Hung'), JSON.stringify(a));
+  } finally { lsBusy = false; }
 });

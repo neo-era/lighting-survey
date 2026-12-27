@@ -146,12 +146,20 @@ async function createApp(opts = {}) {
   const bad = (rep, e, code = 400) => rep.code(code).send({ status: 'error', message: e.message || String(e) });
 
   // ── danh mục app + vai trò/nhóm/địa bàn khaosat ──
+  // ls-api xử lý tuần tự: khi job nhập Sheet đang chạy (35–60 s) có thể chưa trả kịp → dùng bản tốt gần nhất (lưu CSDL)
   async function khaosatMeta() {
     try {
-      const r = await fetchFn(lsApi + '/internal/khaosat-meta', { headers: { 'x-meta-key': metaKey() }, signal: AbortSignal.timeout(8000) });
-      if (r.ok) return await r.json();
-    } catch (e) { /* ls-api chưa chạy */ }
-    return null;
+      const r = await fetchFn(lsApi + '/internal/khaosat-meta', { headers: { 'x-meta-key': metaKey() }, signal: AbortSignal.timeout(Number(process.env.META_TIMEOUT_MS || 25000)) });
+      if (r.ok) {
+        const m = await r.json();
+        if (m && Array.isArray(m.roles)) {
+          await pool.query("INSERT INTO danh_muc_tam(k, v) VALUES ('khaosat', $1) ON CONFLICT (k) DO UPDATE SET v=EXCLUDED.v, luc=now()", [JSON.stringify(m)]);
+          return m;
+        }
+      }
+    } catch (e) { /* ls-api bận / chưa chạy */ }
+    const c = (await pool.query("SELECT v FROM danh_muc_tam WHERE k='khaosat'")).rows[0];
+    return c ? c.v : null;
   }
   app.get('/api/apps', async () => {
     const apps = (await pool.query('SELECT ma, ten FROM ung_dung ORDER BY ma')).rows;
