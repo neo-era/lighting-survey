@@ -50,7 +50,7 @@ const toCsv = rows => codec.renderPubCsv(new Book({ id: 'x', name: 'x', sheets: 
     r = await sync(); await sync();
     const x = await xd();
     ok('4 sửa ở Sheet dòng đã nhập → máy chủ giữ nguyên + 1 mục sheet_xung_dot; dòng không ID → xung đột', JSON.stringify((await dump()).map(y => y.vals)) === before && x.length === 2 && x.some(y => y.id === 'K9_1' && y.trang_thai === 'cho') && x.some(y => /^\(trống\)#/.test(y.id)), JSON.stringify(x));
-    for (const [name, data, code] of [['Sheet xoá trắng (chỉ còn tiêu đề)', [H], 6], ['CSV rỗng', '', 6], ['mất cột ID', [['Mã'].concat(H.slice(1)), ['K9_9', 'x']], 6], ['ô sai (ngoài cột tiêu đề)', [H, ['K9_8', 'x', '1', '1', '', 'thừa']], 4], ['CSV hỏng', toCsv(sheetRows) + '\r\nK9_7,x,10,85,1', 4]]) {
+    for (const [name, data, code] of [['Sheet xoá trắng (chỉ còn tiêu đề)', [H], 6], ['CSV rỗng', '', 6], ['mất cột ID', [['Mã'].concat(H.slice(1)), ['K9_9', 'x']], 6], ['ô sai (ngoài cột tiêu đề)', [H, ['K9_8', 'x', '1', '1', '', 'thừa']], 4], ['CSV hỏng (dòng thiếu ô — CSV công bố của Google luôn đủ cột)', toCsv(sheetRows) + '\r\nK9_7,x', 4]]) {
       write(data); r = await sync();
       ok('5 ' + name + ' → không đổi gì, mã ' + code, r.code === code && JSON.stringify((await dump()).map(y => y.vals)) === before, 'mã ' + r.code);
     }
