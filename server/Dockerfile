@@ -1,5 +1,5 @@
 # ls-api — chạy gas-khaosat.js trên Postgres. Build từ gốc repo:  docker build -f server/Dockerfile .
-FROM node:22-alpine
+FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400
 ENV NODE_ENV=production TZ=Asia/Ho_Chi_Minh
 WORKDIR /app
 COPY server/package.json server/package-lock.json ./
