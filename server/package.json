@@ -12,6 +12,7 @@
     "node": ">=22"
   },
   "dependencies": {
+    "exceljs": "4.4.0",
     "fastify": "5.6.1",
     "nodemailer": "7.0.9",
     "pg": "8.16.3"

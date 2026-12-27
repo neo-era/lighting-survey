@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Quản trị tài khoản — LAVIPCO</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header><b>Quản trị tài khoản</b><span id="who"></span><button id="btnLogout" class="ghost" hidden>Đăng xuất</button></header>
+<main>
+  <section id="vLogin" hidden>
+    <form id="fLogin" class="card narrow" autocomplete="on">
+      <h2>Đăng nhập quản trị</h2>
+      <label>Tên đăng nhập <input name="username" autocomplete="username" required></label>
+      <label>Mật khẩu <input name="password" type="password" autocomplete="current-password" required></label>
+      <button type="submit">Đăng nhập</button>
+      <p class="err" id="eLogin"></p>
+    </form>
+  </section>
+  <section id="vPw" hidden>
+    <form id="fPw" class="card narrow">
+      <h2>Đổi mật khẩu</h2>
+      <p class="muted">Mật khẩu tạm phải đổi trước khi dùng. Tối thiểu 8 ký tự, có chữ và số.</p>
+      <label>Mật khẩu hiện tại <input name="current" type="password" autocomplete="current-password" required></label>
+      <label>Mật khẩu mới <input name="newPassword" type="password" autocomplete="new-password" minlength="8" required></label>
+      <label>Nhập lại <input name="again" type="password" autocomplete="new-password" required></label>
+      <button type="submit">Đổi mật khẩu</button>
+      <p class="err" id="ePw"></p>
+    </form>
+  </section>
+  <section id="vMain" hidden>
+    <div class="bar">
+      <input id="q" type="search" placeholder="Tìm tên, họ tên, email, điện thoại, đơn vị…">
+      <button id="btnNew">+ Thêm người dùng</button>
+      <a id="btnExport" class="btn ghost" href="api/export.xlsx">Xuất Excel</a>
+      <button id="btnLog" class="ghost">Nhật ký</button>
+      <button id="btnMyPw" class="ghost">Đổi mật khẩu của tôi</button>
+    </div>
+    <p class="muted" id="count"></p>
+    <div id="list"></div>
+  </section>
+</main>
+<dialog id="dUser">
+  <form id="fUser" method="dialog" class="card">
+    <h2 id="dTitle">Người dùng</h2>
+    <div class="grid">
+      <label>Tên đăng nhập <input name="ten_dang_nhap" pattern="[A-Za-z0-9._-]{2,40}" required></label>
+      <label>Họ tên <input name="ho_ten" maxlength="120"></label>
+      <label>Email <input name="email" type="email" maxlength="120"></label>
+      <label>Điện thoại <input name="so_dien_thoai" maxlength="20"></label>
+      <label>Đơn vị <input name="don_vi" maxlength="120"></label>
+      <label>Chức vụ <input name="chuc_vu" maxlength="80"></label>
+      <label>Hết hạn <input name="het_han" type="date"></label>
+      <label class="wide">Ghi chú <textarea name="ghi_chu" maxlength="500" rows="2"></textarea></label>
+    </div>
+    <h3>Quyền theo ứng dụng</h3>
+    <div id="apps"></div>
+    <div id="acts" class="acts"></div>
+    <div class="bar end"><button type="button" class="ghost" id="btnClose">Đóng</button><button type="submit" id="btnSave">Lưu</button></div>
+    <p class="err" id="eUser"></p>
+  </form>
+</dialog>
+<dialog id="dPw"><div class="card narrow"><h2>Mật khẩu tạm</h2><p>Chỉ hiện <b>1 lần</b>. Gửi riêng cho người dùng; họ phải đổi khi đăng nhập lần đầu.</p>
+  <p class="pw"><code id="tmpPw"></code> <button type="button" id="btnCopy" class="ghost">Chép</button></p>
+  <div class="bar end"><button type="button" id="btnPwOk">Đã ghi lại</button></div></div></dialog>
+<dialog id="dLog"><div class="card"><h2>Nhật ký</h2><div id="logList" class="log"></div><div class="bar end"><button type="button" id="btnLogClose">Đóng</button></div></div></dialog>
+<script src="app.js"></script>
+</body>
+</html>

@@ -58,6 +58,10 @@ Bật lại: `bash scripts/rollback-khaosat.sh --undo`. Dòng chỉ có ở máy
 - Hẹn giờ GAS trên máy chủ **tắt** (SCHEDULER off) khi song song: báo cáo ngày/tháng vẫn do bản cũ gửi, tránh gửi 2 lần.
 - Muốn gửi thư từ bản mới: anh cấp App Password → mở `EGRESS_SMTP=1` + thêm ls-api vào egress có chặn tên miền Google (ghi sổ).
 
-## Tài khoản
-TaiKhoan/VaiTro/NhomNguoiDung chưa chép (chờ anh chọn cách an toàn + 2 khoá thật PASSWORD_PEPPER/AUTH_HMAC_KEY).
-Trong lúc chờ: chỉ có tài khoản thử `thu.maychu` (admin) → người dùng thật **chưa đăng nhập được bản mới**.
+## Tài khoản — quản trị tập trung (`lvp_accounts`, xem `server/accounts/README.md`)
+- Tài khoản bản mới **không** chép từ tab TaiKhoan của Sheet. Quản trị tạo ở **https://taikhoan.lavipco.com**, gán quyền khaosat
+  (vai trò / nhóm / địa bàn); người dùng nhận mật khẩu tạm, đổi ở lần đăng nhập đầu. Mật khẩu ở bản cũ **không** dùng cho bản mới.
+- Tab TaiKhoan của khaosat trên máy chủ = CSDL `lvp_accounts` (1 nguồn): màn hình "Quản lý người dùng" trong khaosat vẫn dùng được, ghi về cùng CSDL.
+- Vai trò/nhóm (VaiTro, NhomNguoiDung) do khaosat quản lý như cũ.
+- Quản trị đầu tiên: `maivulam` (mật khẩu tạm trong `tai-khoan-quan-tri.txt`, thư mục Chuyen-app-may-chu trên Office-JD). Tài khoản thử `thu.maychu` (khaosat admin).
+- Khoá / đặt lại mật khẩu ở app quản trị có hiệu lực ngay ở khaosat (phiên cũ bị đăng xuất).

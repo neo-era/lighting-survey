@@ -10,7 +10,7 @@ const { Book } = require('./book');
 const { buildServices, MAIN_ID } = require('./gservices');
 const codec = require('./codec');
 
-const { syncPort, sab, gasFile } = workerData;
+const { syncPort, sab, gasFile, accounts: ACC } = workerData;
 const flag = new Int32Array(sab);
 
 function call(op, args) {
@@ -63,6 +63,7 @@ const rt = {
   },
   flush() {
     const ops = [];
+    if (ACC) accFlush();
     for (const b of this.books.values()) {
       for (const o of b.takeOps()) {
         if (o.t === 'row') ops.push({ t: 'row', book: b.id, gid: o.gid, r: o.r, v: o.v.map(codec.encCell), src: o.src });
@@ -97,8 +98,56 @@ function parseSheetUrl(url) {
   return null;
 }
 
+// ── Tab "TaiKhoan" của khaosat = CSDL lvp_accounts (1 nguồn duy nhất) ──
+// Đầu mỗi yêu cầu: số phiên bản đổi → nạp lại tab từ CSDL (+ xoá cache hồ sơ). Cuối yêu cầu: so với ảnh chụp lúc đầu,
+// ghi về CSDL ĐÚNG các cột đã đổi; thao tác trên tab này KHÔNG ghi vào ws_rows.
+const accKey = r => { const u = String(codec.decCell((r || [])[10]) || '').trim(); return u ? 'id:' + u.toLowerCase() : 'u:' + String(codec.decCell((r || [])[0]) || '').trim().toLowerCase(); };
+const accPlain = r => (r || []).map(v => { const d = codec.decCell(v); return d instanceof Date ? d.toISOString() : d; });
+function tkSheetRam() {
+  const b = rt.book(MAIN_ID()); if (!b) return null;
+  let s = b.sheet('TaiKhoan');
+  if (!s) { const q = b._quiet; b._quiet = true; try { s = b.addSheet('TaiKhoan'); } finally { b._quiet = q; } }
+  return s;
+}
+function accSnapshot(s) { rt.accSnap = new Map(); for (const r of s.rows.slice(1)) if (r && r.length && String(codec.decCell(r[0]) || '').trim()) rt.accSnap.set(accKey(r), accPlain(r)); }
+function accSync() {
+  const s = tkSheetRam(); if (!s) return;
+  const v = call('accVersion', {}).v;
+  if (v === rt.accVer && rt.accSnap) return;
+  const got = call('accRows', {});
+  // lần đầu: CSDL chưa có ai dùng khaosat mà tab TaiKhoan cũ (ws_rows) có dòng → chuyển 1 lần vào lvp_accounts, rồi xoá khỏi ws_rows
+  if (got.rows.length <= 1 && rt.accVer === undefined) {
+    const old = s.rows.slice(1).filter(r => r && r.length && String(codec.decCell(r[0]) || '').trim());
+    if (old.length) {
+      call('accApply', { changes: old.map(r => ({ op: 'upsert', row: accPlain(r), prev: null })), actor: 'hệ thống (chuyển TaiKhoan cũ)' });
+      call('applyOps', { ops: [{ t: 'del', book: s.book.id, gid: s.gid, r: 2, n: s.rows.length - 1 }] });
+      return accSync.call(null, rt.accVer = -1);
+    }
+  }
+  const b = s.book, q = b._quiet; b._quiet = true;
+  try { s.rows = got.rows.map(r => r.map(codec.encCell)); } finally { b._quiet = q; }
+  for (const k of [...rt.cache.keys()]) if (/^au_/.test(k)) rt.cache.delete(k);
+  rt.accVer = got.v; accSnapshot(s);
+}
+function accFlush() {
+  const b = rt.books.get(MAIN_ID()); if (!b) return;
+  const s = b.sheet('TaiKhoan'); if (!s) return;
+  const ops = b.ops, keep = []; let touched = false;
+  for (const o of ops) { if (String(o.gid) === String(s.gid) && (o.t === 'row' || o.t === 'del' || o.t === 'ins' || o.t === 'meta' || o.t === 'sheet')) touched = true; else keep.push(o); }
+  b.ops = keep;
+  if (!touched || !rt.accSnap) return;
+  const cur = new Map();
+  for (const r of s.rows.slice(1)) if (r && r.length && String(codec.decCell(r[0]) || '').trim()) cur.set(accKey(r), accPlain(r));
+  const changes = [];
+  for (const [k, r] of cur) { const p = rt.accSnap.get(k); if (!p || JSON.stringify(p) !== JSON.stringify(r)) changes.push({ op: 'upsert', row: r, prev: p || null }); }
+  for (const [k, p] of rt.accSnap) if (!cur.has(k)) changes.push({ op: 'remove', row: p });
+  if (!changes.length) return;
+  rt.accVer = call('accApply', { changes, actor: rt.actor || 'khaosat' }).v;
+  rt.accSnap = cur;
+}
+
 function init() {
-  rt.books.clear(); rt.drive.clear(); rt.props.clear(); rt._trig.clear(); rt.pending = []; rt.needReload = false;
+  rt.books.clear(); rt.drive.clear(); rt.props.clear(); rt._trig.clear(); rt.pending = []; rt.needReload = false; rt.accSnap = null; rt.accVer = undefined;
   const st = call('loadState', {});
   for (const d of st.books) { const b = new Book(d); b.live = true; rt.books.set(b.id, b); }
   for (const f of st.drive) rt.drive.set(f.id, f);
@@ -136,6 +185,13 @@ function patchGas(src) {
 const gasSrc = patchGas(fs.readFileSync(gasFile, 'utf8'));
 const overrideSrc = `
 ;handleImageUpload = __override.handleImageUpload(jsonResponse);
+// danh mục cho app quản trị tài khoản (vai trò, nhóm, địa bàn)
+function __khaosatMeta() {
+  var roles = _rolesMap(), groups = _groupsMap(), tabs = _knownDataTabs();
+  return { roles: Object.keys(roles).map(function (k) { return { ma: k, ten: roles[k].ten, quyen: roles[k].quyen, benNgoai: !!roles[k].benNgoai }; }),
+    groups: Object.keys(groups).map(function (k) { return { ma: k, ten: groups[k].ten, diaBan: groups[k].diaBan, trangThai: groups[k].trangThai }; }),
+    diaBan: Object.keys(tabs).sort() };
+}
 // "Dữ liệu từ bản cũ cần xem" (bảng sheet_xung_dot) — chỉ quản trị viên
 var __doPostOrig = doPost;
 doPost = function (e) {
@@ -231,7 +287,10 @@ function outOf(res) {
 
 function handle(msg) {
   try {
+    if (ACC && (msg.kind === 'post' || msg.kind === 'get' || msg.kind === 'run')) accSync();
+    rt.actor = 'khaosat';
     if (msg.kind === 'post') {
+      try { const d = JSON.parse(msg.body || '{}'); rt.actor = 'khaosat:' + String(d.action || '?'); } catch (e) { /* bỏ */ }
       const get = freshGas();
       const res = get('doPost')({ postData: { contents: msg.body, type: msg.ctype || 'text/plain', length: msg.body.length }, parameter: msg.query || {}, parameters: {}, contentLength: msg.body.length });
       rt.flush();

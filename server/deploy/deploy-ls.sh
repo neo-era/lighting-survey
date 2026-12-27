@@ -18,6 +18,9 @@ gen() { [ -f "secrets/$1" ] || { openssl rand -hex 32 > "secrets/$1"; echo "  t�
 gen ls_db_password
 if [ "$MODE" != prod ]; then gen ls_auth_hmac_key; gen ls_password_pepper; fi   # chưa có khoá thật của GAS → khoá tạm (tài khoản thử)
 gen ls_sheet_sync_key                                                              # khoá job sheet-import ↔ ls-api /internal
+gen lvp_accounts_db_password                                                       # CSDL tài khoản dùng chung lvp_accounts
+APW=$(cat secrets/lvp_accounts_db_password)
+echo "postgres://lvp_accounts:$APW@postgres-apps:5432/lvp_accounts" > secrets/ls_accounts_database_url; chmod 600 secrets/ls_accounts_database_url
 PW=$(cat secrets/ls_db_password)
 echo "postgres://lighting_survey:$PW@postgres-apps:5432/lighting_survey" > secrets/ls_database_url; chmod 600 secrets/ls_database_url
 
@@ -30,6 +33,15 @@ END \$\$;
 SQL
 docker compose -p lvp-apps exec -T postgres-apps psql -U postgres -tAc "SELECT 1 FROM pg_database WHERE datname='lighting_survey'" </dev/null | grep -q 1 \
   || docker compose -p lvp-apps exec -T postgres-apps psql -U postgres -c "CREATE DATABASE lighting_survey OWNER lighting_survey" </dev/null >/dev/null
+docker compose -p lvp-apps exec -T postgres-apps psql -U postgres -v ON_ERROR_STOP=1 -q <<SQL >/dev/null
+DO \$\$ BEGIN
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='lvp_accounts') THEN CREATE ROLE lvp_accounts LOGIN PASSWORD '$APW';
+  ELSE ALTER ROLE lvp_accounts PASSWORD '$APW'; END IF;
+END \$\$;
+SQL
+docker compose -p lvp-apps exec -T postgres-apps psql -U postgres -tAc "SELECT 1 FROM pg_database WHERE datname='lvp_accounts'" </dev/null | grep -q 1 \
+  || docker compose -p lvp-apps exec -T postgres-apps psql -U postgres -c "CREATE DATABASE lvp_accounts OWNER lvp_accounts" </dev/null >/dev/null
+echo "  CSDL lvp_accounts sẵn sàng"
 echo "  CSDL lighting_survey sẵn sàng"
 
 echo "== image ls-api"
@@ -37,9 +49,10 @@ docker build -q -f "$A/server/Dockerfile" --build-arg REVISION="$SHA" -t "lvp/ls
 echo "  lvp/ls-api:$SHA"
 
 echo "== compose"
-python3 - "$MODE" "$SHA" <<'PY'
+ORIGINS="https://taikhoan.lavipco.com"; [ "${TAIKHOAN_TAM:-0}" = 1 ] && ORIGINS="$ORIGINS,https://khaosat.lavipco.com"
+python3 - "$MODE" "$SHA" "$ORIGINS" <<'PY'
 import sys, re
-mode, sha = sys.argv[1], sys.argv[2]
+mode, sha, origins = sys.argv[1], sys.argv[2], sys.argv[3]
 p = '/opt/lvp-apps/compose.yml'; s = open(p).read()
 svc = '''  ls-api:
     <<: *hard
@@ -57,7 +70,8 @@ svc = '''  ls-api:
       AUTH_MODE: "on"
       GAS_LOG: "1"
       SHEET_SYNC_KEY_FILE: /run/secrets/ls_sheet_sync_key
-    secrets: [ls_database_url, ls_auth_hmac_key, ls_password_pepper, ls_sheet_sync_key]
+      ACCOUNTS_DATABASE_URL_FILE: /run/secrets/ls_accounts_database_url   # tab TaiKhoan = CSDL lvp_accounts
+    secrets: [ls_database_url, ls_auth_hmac_key, ls_password_pepper, ls_sheet_sync_key, ls_accounts_database_url]
     volumes: ["ls_images:/data/images", "ls_files:/data/files"]
     tmpfs: [/tmp]
     networks: [apps]                # KHÔNG egress: ls-api không gọi Google/Internet (GitHub, SMTP: ghi sổ, chưa mở)
@@ -88,15 +102,37 @@ svc = '''  ls-api:
     cpus: 0.5
     read_only: true
     cap_drop: [ALL]
-''' % (sha, 'on' if mode == 'prod' else 'off', sha)
+  accounts-admin:
+    <<: *hard
+    image: lvp/ls-api:%s
+    command: ["node", "accounts-admin/main.js"]
+    environment:
+      TZ: Asia/Ho_Chi_Minh
+      PORT: "3100"
+      ACCOUNTS_DATABASE_URL_FILE: /run/secrets/ls_accounts_database_url
+      PASSWORD_PEPPER_FILE: /run/secrets/ls_password_pepper
+      SHEET_SYNC_KEY_FILE: /run/secrets/ls_sheet_sync_key
+      LS_API_URL: http://ls-api:3000
+      ALLOWED_ORIGINS: "%s"
+    secrets: [ls_accounts_database_url, ls_password_pepper, ls_sheet_sync_key]
+    tmpfs: [/tmp]
+    networks: [apps]                # KHÔNG egress
+    depends_on: [postgres-apps]
+    mem_limit: 256m
+    cpus: 0.5
+    read_only: true
+    cap_drop: [ALL]
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3100/healthz"], interval: 30s }
+''' % (sha, 'on' if mode == 'prod' else 'off', sha, sha, origins)
 # ghim image theo digest (mục 10) — đổi digest = sửa có chủ đích
 PIN = {'caddy:2': 'caddy:2@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7',
        'postgres:16-alpine': 'postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93'}
 for k, v in PIN.items(): s = re.sub(r'image: ' + re.escape(k) + r'(@sha256:[0-9a-f]+)?\n', 'image: ' + v + '\n', s)
 s = re.sub(r'  ls-api:\n(?:    .*\n|      .*\n)+', '', s)                       # thay khối cũ nếu có
 s = re.sub(r'  sheet-import:\n(?:    .*\n|      .*\n)+', '', s)
+s = re.sub(r'  accounts-admin:\n(?:    .*\n|      .*\n)+', '', s)
 s = s.replace('\nsecrets:\n', '\n' + svc + 'secrets:\n', 1)
-for name in ['ls_database_url', 'ls_auth_hmac_key', 'ls_password_pepper', 'ls_sheet_sync_key']:
+for name in ['ls_database_url', 'ls_auth_hmac_key', 'ls_password_pepper', 'ls_sheet_sync_key', 'ls_accounts_database_url']:
     if name + ':' not in s.split('\nsecrets:\n', 1)[1]:
         s = s.replace('\nsecrets:\n', '\nsecrets:\n  %s: { file: ./secrets/%s }\n' % (name, name), 1)
 if 'lvp-egress' not in s:
@@ -137,7 +173,7 @@ blk = '''https://khaosat.lavipco.com:8443 {
 	handle /api/* {
 		reverse_proxy ls-api:3000
 	}
-	handle_path /img/* {
+%TAM%	handle_path /img/* {
 		root * /srv/img
 		header Cache-Control "public, max-age=2592000"
 		file_server
@@ -151,7 +187,23 @@ blk = '''https://khaosat.lavipco.com:8443 {
 	}
 }
 '''
+import os, socket
+# app quản trị tài khoản: đường dẫn TẠM trên khaosat chỉ khi TAIKHOAN_TAM=1 (kiểm thử khi chưa có DNS taikhoan)
+tam = '\thandle_path /__taikhoan/* {\n\t\treverse_proxy accounts-admin:3100\n\t}\n' if os.environ.get('TAIKHOAN_TAM') == '1' else ''
+blk = blk.replace('%TAM%', tam)
 s = re.sub(r'https://khaosat\.lavipco\.com:8443 \{.*?\n\}\n', blk, s, flags=re.S)
+# taikhoan.lavipco.com: chỉ thêm khối khi bản ghi DNS đã trỏ về VPS (không có DNS thì Caddy xin chứng chỉ thất bại lặp lại)
+try: dns_ok = socket.gethostbyname('taikhoan.lavipco.com') == '162.4.176.62'
+except Exception: dns_ok = False
+tk = '''https://taikhoan.lavipco.com:8443 {
+	import chi_tls_alpn
+	encode zstd gzip
+	reverse_proxy accounts-admin:3100
+}
+'''
+s = re.sub(r'https://taikhoan\.lavipco\.com:8443 \{.*?\n\}\n', '', s, flags=re.S)
+if dns_ok: s = s.rstrip('\n') + '\n\n' + tk
+print('  taikhoan.lavipco.com:', 'có khối Caddy' if dns_ok else 'CHƯA có DNS → chưa thêm khối', '| đường tạm /__taikhoan/:', 'BẬT' if tam else 'tắt')
 open(p, 'w').write(s)
 PY
 docker run --rm -v "$B/caddy:/etc/caddy:ro" "$(grep -oE 'caddy:2@sha256:[0-9a-f]{64}' $B/compose.yml | head -1)" caddy validate --config /etc/caddy/Caddyfile 2>&1 | tail -1

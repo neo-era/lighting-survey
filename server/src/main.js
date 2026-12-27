@@ -22,6 +22,11 @@ async function createServer(opts = {}) {
   const dbUrl = opts.databaseUrl || readSecret('DATABASE_URL', 'postgres://postgres@localhost/lighting_survey');
   const pool = new Pool({ connectionString: dbUrl, max: 5 });
   await db.migrate(pool);
+  // CSDL tài khoản dùng chung (lvp_accounts): tab TaiKhoan của khaosat đọc/ghi ở đây (1 nguồn duy nhất)
+  const accUrl = opts.accountsUrl || readSecret('ACCOUNTS_DATABASE_URL', '');
+  const acc = accUrl ? require('../accounts/lib') : null;
+  const accPool = accUrl ? new Pool({ connectionString: accUrl, max: 3 }) : null;
+  if (accPool) await acc.migrate(accPool);
   const gasFile = opts.gasFile || process.env.GAS_FILE || path.join(__dirname, '..', 'gas', 'gas-khaosat.js');
 
   let mailer = null;
@@ -48,6 +53,9 @@ async function createServer(opts = {}) {
       if (msg.op === 'loadState') out = { books: await db.loadLive(pool), drive: await db.loadDrive(pool), kv: await db.loadKv(pool) };
       else if (msg.op === 'loadBook') out = (await db.loadBook(pool, a.id)) || {};
       else if (msg.op === 'applyOps') { const fail = appState.failNextApply; appState.failNextApply = false; await db.applyOps(pool, a.ops, { failForTest: fail }); out = { ok: true }; }
+      else if (msg.op === 'accVersion') out = { v: await acc.version(accPool) };
+      else if (msg.op === 'accRows') out = { rows: await acc.tkRows(accPool), v: await acc.version(accPool) };
+      else if (msg.op === 'accApply') out = { v: await acc.tkApply(accPool, a.changes, a.actor) };
       else if (msg.op === 'snapList') out = { snaps: await db.loadSnaps(pool, a.bang) };
       else if (msg.op === 'xdList') out = { items: await db.listXungDot(pool, !!a.all) };
       else if (msg.op === 'fetch') {
@@ -79,7 +87,7 @@ async function createServer(opts = {}) {
 
   function startWorker() {
     const ch = new MessageChannel();
-    worker = new Worker(path.join(__dirname, 'worker.js'), { workerData: { syncPort: ch.port2, sab, gasFile }, transferList: [ch.port2], env: process.env });
+    worker = new Worker(path.join(__dirname, 'worker.js'), { workerData: { syncPort: ch.port2, sab, gasFile, accounts: !!accPool }, transferList: [ch.port2], env: process.env });
     ch.port1.on('message', m => syncHandler(ch.port1, m));
     ready = new Promise((res, rej) => {
       worker.once('error', rej);
@@ -174,6 +182,12 @@ async function createServer(opts = {}) {
     if (out.error) return rep.code(500).send({ status: 'error', code: 4, message: out.error.split('\n')[0] });
     return rep.code(200).type('application/json').send(out.body);
   });
+  // danh mục vai trò / nhóm / địa bàn của khaosat cho app quản trị tài khoản
+  app.get('/internal/khaosat-meta', async (req, rep) => {
+    const k = syncKey();
+    if (!k || req.headers['x-sync-key'] !== k) return rep.code(403).send({ status: 'forbidden' });
+    return reply(rep, await run({ kind: 'run', fn: '__khaosatMeta' }));
+  });
   app.get('/internal/sheets', async (req, rep) => {
     const k = syncKey();
     if (!k || req.headers['x-sync-key'] !== k) return rep.code(403).send({ status: 'forbidden' });
@@ -188,7 +202,7 @@ async function createServer(opts = {}) {
     });
   }
 
-  app.addHook('onClose', async () => { stopping = true; if (timer) clearInterval(timer); await worker.terminate(); await pool.end(); });
+  app.addHook('onClose', async () => { stopping = true; if (timer) clearInterval(timer); await worker.terminate(); await pool.end(); if (accPool) await accPool.end(); });
   app.runJob = (fn, args) => run({ kind: 'run', fn, args });
   app.failNextApply = () => { appState.failNextApply = true; };
   app.pool = pool;

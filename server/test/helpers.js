@@ -60,7 +60,8 @@ async function startServer(dbName, books, opts = {}) {
   process.env.IMAGE_DIR = path.join('/tmp', dbName + '-img');
   process.env.FILE_DIR = path.join('/tmp', dbName + '-files');
   process.env.PUB_KEYS = '2PACX-MAIN=' + MAIN + ',2PACX-CG=' + CANGIUOC;
-  const app = await createServer({ databaseUrl: url, gasFile: path.join(__dirname, '..', '..', 'gas-khaosat.js'), noScheduler: true, fetch: opts.fetch });
+  const accountsUrl = opts.accounts ? await freshDb(dbName + '_acc') : undefined;
+  const app = await createServer({ databaseUrl: url, gasFile: path.join(__dirname, '..', '..', 'gas-khaosat.js'), noScheduler: true, fetch: opts.fetch, accountsUrl });
   const gas = async (payload, token) => {
     const body = Object.assign({}, payload, token ? { token } : {});
     const r = await app.inject({ method: 'POST', url: '/api/gas', payload: JSON.stringify(body), headers: { 'content-type': 'text/plain;charset=utf-8' } });
@@ -75,7 +76,9 @@ async function startServer(dbName, books, opts = {}) {
     return q.rows.map(x => x.vals);
   };
   const sql = (t, a) => qpool.query(t, a);
-  return { app, gas, url, rows, sql };
+  let accSql = null;
+  if (accountsUrl) { const ap = new P2({ connectionString: accountsUrl, max: 2 }); app.addHook('onClose', async () => { await ap.end(); }); accSql = (t, a) => ap.query(t, a); }
+  return { app, gas, url, rows, sql, accountsUrl, accSql };
 }
 
 module.exports = { startServer, freshDb, fixtureBooks, HEADER, MAIN, CANGIUOC, tru };
