@@ -72,6 +72,8 @@ if '"ls_images:/srv/img:ro"' not in s:
 open(p, 'w').write(s)
 PY
 docker compose -p lvp-apps config -q && echo "  compose OK"
+for v in ls_images ls_files; do docker volume create "lvp-apps_$v" >/dev/null; done
+docker run --rm -v lvp-apps_ls_images:/a -v lvp-apps_ls_files:/b alpine chown 1000:1000 /a /b   # ls-api chạy user node (1000)
 
 echo "== giao diện"
 bash "$A/server/deploy/build-frontend.sh" "$A" "$B/site/khaosat" "$MODE"
