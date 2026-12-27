@@ -31,6 +31,13 @@ const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 const rowKey = r => (r || []).map(v => codec.displayCell(codec.decCell(v))).join('\u0001').replace(/\u0001+$/, '');
 const trimRow = r => { const x = (r || []).map(v => (v === null || v === undefined ? '' : String(v))); while (x.length && x[x.length - 1] === '') x.pop(); return x; };
 
+async function fetchGviz(name) {
+  const url = `https://docs.google.com/spreadsheets/d/${bookId}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(name)}`;
+  const r = await fetch(url, { redirect: 'follow' });
+  const ct = r.headers.get('content-type') || '';
+  if (r.status !== 200 || !/text\/csv/.test(ct)) return { ok: false, status: r.status };
+  return { ok: true, text: await r.text() };
+}
 async function fetchPub(gid) {
   const url = `https://docs.google.com/spreadsheets/d/e/${pubKey}/pub?gid=${gid}&single=true&output=csv`;
   const r = await fetch(url, { redirect: 'follow' });
@@ -43,7 +50,7 @@ const report = [];
 const sheets = [];
 for (const m of manifest) {
   if (skip.has(m.name)) { report.push({ tab: m.name, source: 'bỏ qua', rows: 0 }); continue; }
-  let rows = null, source = '', original = null;
+  let rows = null, source = '', original = null, originalGviz = null;
   const jf = jsonDir && path.join(jsonDir, m.name + '.json');
   if (jf && fs.existsSync(jf)) {
     const j = JSON.parse(fs.readFileSync(jf, 'utf8'));
@@ -55,6 +62,10 @@ for (const m of manifest) {
       original = r.text;
       rows = codec.parseCsv(r.text).map(trimRow);
       source = 'CSV công bố';
+    } else if (args.gviz) {
+      const g = await fetchGviz(m.name);
+      if (g.ok) { originalGviz = g.text; rows = codec.parseCsv(g.text).map(trimRow); source = 'gviz'; }
+      else source = 'KHÔNG LẤY ĐƯỢC (pub ' + r.status + ', gviz ' + g.status + ')';
     } else source = 'KHÔNG LẤY ĐƯỢC (HTTP ' + r.status + ')';
   }
   if (!rows) { report.push({ tab: m.name, source, rows: null }); sheets.push({ gid: m.gid, name: m.name, hidden: m.hidden, frozen: m.frozen, maxRows: m.maxRows, maxCols: m.maxCols, rows: [], missing: true }); continue; }
@@ -66,6 +77,9 @@ for (const m of manifest) {
   if (original !== null) {
     const b = new Book({ id: 'x', name: 'x', sheets: [sh] });
     byteOk = codec.renderPubCsv(b.sheets[0]) === original.replace(/(\r\n)+$/, '');
+  } else if (originalGviz !== null) {
+    const b = new Book({ id: 'x', name: 'x', sheets: [sh] });
+    byteOk = codec.renderGvizCsv(b.sheets[0]) === originalGviz.replace(/\n+$/, '');
   }
   const nonEmpty = rows.filter(r => r.length).length;
   report.push({ tab: m.name, source, rows: rows.length, nonEmpty, byteOk, hash: sha(rows.map(rowKey).join('\n')) });
