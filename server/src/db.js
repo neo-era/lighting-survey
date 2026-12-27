@@ -1,0 +1,132 @@
+// Tầng Postgres: nạp book, áp nhật ký thay đổi trong 1 giao dịch.
+'use strict';
+const fs = require('fs');
+const path = require('path');
+
+async function migrate(pool) {
+  const dir = path.join(__dirname, '..', 'sql');
+  for (const f of fs.readdirSync(dir).filter(x => x.endsWith('.sql')).sort()) {
+    await pool.query(fs.readFileSync(path.join(dir, f), 'utf8'));
+  }
+}
+
+async function loadBook(pool, id) {
+  const b = await pool.query('SELECT id, name, live FROM ws_books WHERE id=$1', [id]);
+  if (!b.rows.length) return null;
+  const sh = await pool.query('SELECT gid, name, idx, hidden, frozen, max_rows, max_cols FROM ws_sheets WHERE book_id=$1 ORDER BY idx', [id]);
+  const rows = await pool.query('SELECT gid, r, vals FROM ws_rows WHERE book_id=$1 ORDER BY gid, r', [id]);
+  const byGid = new Map();
+  for (const s of sh.rows) byGid.set(String(s.gid), { gid: Number(s.gid), name: s.name, hidden: s.hidden, frozen: s.frozen, maxRows: s.max_rows, maxCols: s.max_cols, rows: [] });
+  for (const r of rows.rows) {
+    const s = byGid.get(String(r.gid)); if (!s) continue;
+    while (s.rows.length < r.r - 1) s.rows.push([]);
+    s.rows[r.r - 1] = r.vals;
+  }
+  return { id: b.rows[0].id, name: b.rows[0].name, live: b.rows[0].live, sheets: [...byGid.values()] };
+}
+
+async function loadLive(pool) {
+  const ids = await pool.query('SELECT id FROM ws_books WHERE live ORDER BY created_at');
+  const out = [];
+  for (const r of ids.rows) out.push(await loadBook(pool, r.id));
+  return out;
+}
+
+async function loadDrive(pool) {
+  const r = await pool.query('SELECT id, name, mime, parents, description, trashed, sharing, owner, created_at FROM drive_files');
+  return r.rows.map(x => ({ ...x, created_at: x.created_at.toISOString() }));
+}
+async function loadKv(pool) {
+  const r = await pool.query('SELECT scope, k, v FROM script_kv');
+  return r.rows;
+}
+
+// Ghi cả book mới (nhập dữ liệu / tạo bản sao)
+async function insertBook(c, book, live) {
+  await c.query('INSERT INTO ws_books(id, name, live) VALUES ($1,$2,$3) ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, live=EXCLUDED.live', [book.id, book.name, !!live]);
+  await c.query('DELETE FROM ws_sheets WHERE book_id=$1', [book.id]);
+  let idx = 0;
+  for (const s of book.sheets) {
+    await c.query('INSERT INTO ws_sheets(book_id,gid,name,idx,hidden,frozen,max_rows,max_cols) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+      [book.id, s.gid, s.name, idx++, !!s.hidden, s.frozen || 0, s.maxRows || 0, s.maxCols || 0]);
+    await upsertRows(c, book.id, s.gid, s.rows.map((v, i) => ({ r: i + 1, v })).filter(x => x.v && x.v.length));
+  }
+}
+
+async function upsertRows(c, bookId, gid, list) {
+  const CH = 2000;
+  for (let i = 0; i < list.length; i += CH) {
+    const part = list.slice(i, i + CH);
+    await c.query(`INSERT INTO ws_rows(book_id,gid,r,vals,updated_at)
+      SELECT $1,$2,x.r,x.v,now() FROM unnest($3::int[], $4::jsonb[]) AS x(r,v)
+      ON CONFLICT (book_id,gid,r) DO UPDATE SET vals=EXCLUDED.vals, updated_at=now()`,
+      [bookId, gid, part.map(p => p.r), part.map(p => JSON.stringify(p.v))]);
+  }
+}
+
+// ops: [{book, t:'row'|'del'|'ins'|'sheet'|'dropsheet', ...}] + {t:'file'|'copybook'|'kv'|'newbook'}
+async function applyOps(pool, ops) {
+  if (!ops.length) return;
+  const c = await pool.connect();
+  try {
+    await c.query('BEGIN');
+    let pend = null; // gom các op 'row' liên tiếp cùng sheet
+    const flushPend = async () => {
+      if (!pend) return;
+      const del = [], up = [];
+      for (const [r, v] of pend.map) (v && v.length ? up : del).push({ r, v });
+      if (del.length) await c.query('DELETE FROM ws_rows WHERE book_id=$1 AND gid=$2 AND r = ANY($3::int[])', [pend.book, pend.gid, del.map(d => d.r)]);
+      if (up.length) await upsertRows(c, pend.book, pend.gid, up);
+      pend = null;
+    };
+    for (const o of ops) {
+      if (o.t === 'row') {
+        if (!pend || pend.book !== o.book || String(pend.gid) !== String(o.gid)) { await flushPend(); pend = { book: o.book, gid: o.gid, map: new Map() }; }
+        pend.map.set(o.r, o.v);
+        continue;
+      }
+      await flushPend();
+      if (o.t === 'del') {
+        await c.query('DELETE FROM ws_rows WHERE book_id=$1 AND gid=$2 AND r >= $3::int AND r < $4::int', [o.book, o.gid, o.r, o.r + o.n]);
+        await c.query('UPDATE ws_rows SET r = r + 100000000 WHERE book_id=$1 AND gid=$2 AND r >= $3::int', [o.book, o.gid, o.r + o.n]);
+        await c.query('UPDATE ws_rows SET r = r - 100000000 - $3::int WHERE book_id=$1 AND gid=$2 AND r >= 100000000', [o.book, o.gid, o.n]);
+      } else if (o.t === 'ins') {
+        await c.query('UPDATE ws_rows SET r = r + 100000000 WHERE book_id=$1 AND gid=$2 AND r >= $3::int', [o.book, o.gid, o.r]);
+        await c.query('UPDATE ws_rows SET r = r - 100000000 + $3::int WHERE book_id=$1 AND gid=$2 AND r >= 100000000', [o.book, o.gid, o.n]);
+      } else if (o.t === 'sheet') {
+        const m = o.meta;
+        await c.query(`INSERT INTO ws_sheets(book_id,gid,name,idx,hidden,frozen,max_rows,max_cols) VALUES ($1,$2,$3,0,$4,$5,$6,$7)
+          ON CONFLICT (book_id,gid) DO UPDATE SET name=EXCLUDED.name, hidden=EXCLUDED.hidden, frozen=EXCLUDED.frozen, max_rows=EXCLUDED.max_rows, max_cols=EXCLUDED.max_cols`,
+          [o.book, m.gid, m.name, !!m.hidden, m.frozen || 0, m.maxRows || 0, m.maxCols || 0]);
+        if (o.order) for (let i = 0; i < o.order.length; i++) await c.query('UPDATE ws_sheets SET idx=$3 WHERE book_id=$1 AND gid=$2', [o.book, o.order[i], i]);
+      } else if (o.t === 'dropsheet') {
+        await c.query('DELETE FROM ws_sheets WHERE book_id=$1 AND gid=$2', [o.book, o.gid]);
+      } else if (o.t === 'newbook') {
+        await insertBook(c, o.data, o.live);
+      } else if (o.t === 'copybook') {
+        await c.query('INSERT INTO ws_books(id,name,live) VALUES ($1,$2,false)', [o.to, o.name]);
+        await c.query('INSERT INTO ws_sheets(book_id,gid,name,idx,hidden,frozen,max_rows,max_cols) SELECT $2,gid,name,idx,hidden,frozen,max_rows,max_cols FROM ws_sheets WHERE book_id=$1', [o.from, o.to]);
+        await c.query('INSERT INTO ws_rows(book_id,gid,r,vals) SELECT $2,gid,r,vals FROM ws_rows WHERE book_id=$1', [o.from, o.to]);
+      } else if (o.t === 'dropbook') {
+        await c.query('DELETE FROM ws_books WHERE id=$1 AND NOT live', [o.id]);
+      } else if (o.t === 'file') {
+        const f = o.file;
+        await c.query(`INSERT INTO drive_files(id,name,mime,parents,description,trashed,sharing,owner) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+          ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, parents=EXCLUDED.parents, description=EXCLUDED.description, trashed=EXCLUDED.trashed, sharing=EXCLUDED.sharing`,
+          [f.id, f.name, f.mime, f.parents || [], f.description || '', !!f.trashed, f.sharing || 'PRIVATE', f.owner || '']);
+      } else if (o.t === 'kv') {
+        if (o.v === null || o.v === undefined) await c.query('DELETE FROM script_kv WHERE scope=$1 AND k=$2', [o.scope, o.k]);
+        else await c.query('INSERT INTO script_kv(scope,k,v) VALUES ($1,$2,$3) ON CONFLICT (scope,k) DO UPDATE SET v=EXCLUDED.v', [o.scope, o.k, String(o.v)]);
+      } else if (o.t === 'mail') {
+        await c.query('INSERT INTO mail_outbox(recipient,subject,body,sent,error) VALUES ($1,$2,$3,$4,$5)', [o.to, o.subject, o.body, !!o.sent, o.error || null]);
+      }
+    }
+    await flushPend();
+    await c.query('COMMIT');
+  } catch (e) {
+    await c.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally { c.release(); }
+}
+
+module.exports = { migrate, loadBook, loadLive, loadDrive, loadKv, applyOps, insertBook };

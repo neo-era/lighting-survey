@@ -1,0 +1,274 @@
+[
+ {
+  "gid": 0,
+  "name": "DanhSachTru",
+  "hidden": false,
+  "frozen": 1,
+  "maxRows": 1484,
+  "maxCols": 32
+ },
+ {
+  "gid": 1811776411,
+  "name": "tankhai",
+  "hidden": false,
+  "frozen": 1,
+  "maxRows": 991,
+  "maxCols": 32
+ },
+ {
+  "gid": 1584524147,
+  "name": "VaiTro",
+  "hidden": false,
+  "frozen": 1,
+  "maxRows": 1000,
+  "maxCols": 26
+ },
+ {
+  "gid": 2127821588,
+  "name": "NhomNguoiDung",
+  "hidden": false,
+  "frozen": 1,
+  "maxRows": 1000,
+  "maxCols": 26
+ },
+ {
+  "gid": 157627495,
+  "name": "DuongVe",
+  "hidden": false,
+  "frozen": 1,
+  "maxRows": 1000,
+  "maxCols": 26
+ },
+ {
+  "gid": 1429767600,
+  "name": "Goi2",
+  "hidden": false,
+  "frozen": 1,
+  "maxRows": 1329,
+  "maxCols": 31
+ },
+ {
+  "gid": 459854464,
+  "name": "ledhem",
+  "hidden": false,
+  "frozen": 1,
+  "maxRows": 995,
+  "maxCols": 30
+ },
+ {
+  "gid": 1174420833,
+  "name": "Hung",
+  "hidden": false,
+  "frozen": 1,
+  "maxRows": 757,
+  "maxCols": 31
+ },
+ {
+  "gid": 411206583,
+  "name": "DiaBan",
+  "hidden": false,
+  "frozen": 1,
+  "maxRows": 1000,
+  "maxCols": 26
+ },
+ {
+  "gid": 1785620090,
+  "name": "goi_CT5",
+  "hidden": false,
+  "frozen": 1,
+  "maxRows": 999,
+  "maxCols": 30
+ },
+ {
+  "gid": 1433439375,
+  "name": "OffsetPresets",
+  "hidden": false,
+  "frozen": 1,
+  "maxRows": 1000,
+  "maxCols": 26
+ },
+ {
+  "gid": 90690004,
+  "name": "BaoTri",
+  "hidden": false,
+  "frozen": 1,
+  "maxRows": 1000,
+  "maxCols": 26
+ },
+ {
+  "gid": 1153387766,
+  "name": "Setting",
+  "hidden": false,
+  "frozen": 1,
+  "maxRows": 1000,
+  "maxCols": 26
+ },
+ {
+  "gid": 1057502277,
+  "name": "NhiemVu",
+  "hidden": false,
+  "frozen": 1,
+  "maxRows": 1000,
+  "maxCols": 26
+ },
+ {
+  "gid": 1918026795,
+  "name": "SuCo",
+  "hidden": false,
+  "frozen": 1,
+  "maxRows": 998,
+  "maxCols": 26
+ },
+ {
+  "gid": 1271544040,
+  "name": "Quan1",
+  "hidden": false,
+  "frozen": 1,
+  "maxRows": 6532,
+  "maxCols": 31
+ },
+ {
+  "gid": 1447329018,
+  "name": "Quan3",
+  "hidden": false,
+  "frozen": 2,
+  "maxRows": 6527,
+  "maxCols": 30
+ },
+ {
+  "gid": 1006624157,
+  "name": "Quan5",
+  "hidden": false,
+  "frozen": 1,
+  "maxRows": 3107,
+  "maxCols": 31
+ },
+ {
+  "gid": 1954134043,
+  "name": "Quan8",
+  "hidden": false,
+  "frozen": 1,
+  "maxRows": 14891,
+  "maxCols": 30
+ },
+ {
+  "gid": 1889500142,
+  "name": "Quan10",
+  "hidden": false,
+  "frozen": 0,
+  "maxRows": 6122,
+  "maxCols": 29
+ },
+ {
+  "gid": 1388818107,
+  "name": "Quan11",
+  "hidden": false,
+  "frozen": 0,
+  "maxRows": 7251,
+  "maxCols": 30
+ },
+ {
+  "gid": 288578187,
+  "name": "PhuNhuan",
+  "hidden": false,
+  "frozen": 1,
+  "maxRows": 4468,
+  "maxCols": 30
+ },
+ {
+  "gid": 1150307229,
+  "name": "BinhThanh",
+  "hidden": false,
+  "frozen": 1,
+  "maxRows": 13542,
+  "maxCols": 31
+ },
+ {
+  "gid": 1730482763,
+  "name": "TanBinh",
+  "hidden": false,
+  "frozen": 1,
+  "maxRows": 1000,
+  "maxCols": 29
+ },
+ {
+  "gid": 1223298612,
+  "name": "TanPhu",
+  "hidden": false,
+  "frozen": 1,
+  "maxRows": 1000,
+  "maxCols": 29
+ },
+ {
+  "gid": 784296746,
+  "name": "BauBang",
+  "hidden": false,
+  "frozen": 1,
+  "maxRows": 2761,
+  "maxCols": 31
+ },
+ {
+  "gid": 110776181,
+  "name": "TruVanTho",
+  "hidden": false,
+  "frozen": 1,
+  "maxRows": 5079,
+  "maxCols": 30
+ },
+ {
+  "gid": 1560529310,
+  "name": "BenCat",
+  "hidden": false,
+  "frozen": 1,
+  "maxRows": 1000,
+  "maxCols": 29
+ },
+ {
+  "gid": 1161779807,
+  "name": "LichSu",
+  "hidden": false,
+  "frozen": 1,
+  "maxRows": 16576,
+  "maxCols": 26
+ },
+ {
+  "gid": 2055358618,
+  "name": "Danhsachtu",
+  "hidden": false,
+  "frozen": 1,
+  "maxRows": 772,
+  "maxCols": 26
+ },
+ {
+  "gid": 1779862324,
+  "name": "Trang tính3",
+  "hidden": false,
+  "frozen": 0,
+  "maxRows": 1000,
+  "maxCols": 26
+ },
+ {
+  "gid": 1910917043,
+  "name": "TaiKhoan",
+  "hidden": false,
+  "frozen": 1,
+  "maxRows": 998,
+  "maxCols": 27
+ },
+ {
+  "gid": 64374713,
+  "name": "Phan quyen",
+  "hidden": false,
+  "frozen": 0,
+  "maxRows": 1000,
+  "maxCols": 26
+ },
+ {
+  "gid": 367741366,
+  "name": "rà soát ĐK",
+  "hidden": false,
+  "frozen": 1,
+  "maxRows": 1000,
+  "maxCols": 26
+ }
+]
