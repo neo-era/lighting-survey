@@ -12,10 +12,13 @@ const page = await (await b.newContext({ viewport: { width: 390, height: 844 } }
 let promptValue = '';
 page.on('dialog', d => (d.type() === 'prompt' ? d.accept(promptValue) : d.accept()));
 page.on('pageerror', e => out.errors.push(String(e)));
-const ksLogin = (u, p) => page.evaluate(async ([u, p, KS]) => {
-  const r = await fetch(KS + '/api/gas', { method: 'POST', body: JSON.stringify({ action: 'login', username: u, password: p }) }).then(r => r.json());
+// Trang quản trị có CSP default-src 'self' (chặn gọi sang miền khác) → đăng nhập khaosat từ một trang riêng mở trên chính khaosat.
+const ksPage = await (await b.newContext()).newPage();
+await ksPage.goto(KS + '/', { waitUntil: 'domcontentloaded' });
+const ksLogin = (u, p) => ksPage.evaluate(async ([u, p]) => {
+  const r = await fetch('/api/gas', { method: 'POST', body: JSON.stringify({ action: 'login', username: u, password: p }) }).then(r => r.json());
   return { status: r.status, msg: r.message || '' };
-}, [u, p, KS]);
+}, [u, p]);
 try {
   await page.goto(ADMIN, { waitUntil: 'networkidle' });
   await page.fill('#fLogin [name=username]', 'qt.kiemthu'); await page.fill('#fLogin [name=password]', pw);
