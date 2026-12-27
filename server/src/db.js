@@ -141,6 +141,10 @@ async function applyOps(pool, ops, opts) {
             dong_sheet=EXCLUDED.dong_sheet`,
           [o.bang, o.id, JSON.stringify(o.dongSheet), o.dongMayChu ? JSON.stringify(o.dongMayChu) : null, JSON.stringify(o.tieuDe || []),
            o.dongSheetCu ? JSON.stringify(o.dongSheetCu) : null, !!o.mayChuDaSua, o.lyDo || null]);
+      } else if (o.t === 'snaps') {
+        for (let i = 0; i < o.ids.length; i += 5000)
+          await c.query(`INSERT INTO sheet_anh_chup(bang,id,dong) SELECT $1, x.i, x.d FROM unnest($2::text[], $3::jsonb[]) x(i,d)
+            ON CONFLICT (bang,id) DO UPDATE SET dong=EXCLUDED.dong, luc=now()`, [o.bang, o.ids.slice(i, i + 5000), o.dongs.slice(i, i + 5000).map(d => JSON.stringify(d))]);
       } else if (o.t === 'snap') {
         await c.query(`INSERT INTO sheet_anh_chup(bang,id,dong) VALUES ($1,$2,$3) ON CONFLICT (bang,id) DO UPDATE SET dong=EXCLUDED.dong, luc=now()`,
           [o.bang, o.id, JSON.stringify(o.dong)]);

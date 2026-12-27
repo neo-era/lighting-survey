@@ -350,7 +350,7 @@ function sheetSync({ book, tab, csv, style, label }) {
   b._src = 'sheet';
   try { for (const r of adds) s.appendRow(typeDisplayRow(r, s.textCols).map(codec.encCell)); } finally { b._src = null; }
   for (const x of xd) rt.pending.push({ t: 'xungdot', bang, id: x.id, dongSheet: x.dongSheet, dongSheetCu: x.dongSheetCu, dongMayChu: x.dongMayChu, mayChuDaSua: x.mayChuDaSua, lyDo: x.lyDo, tieuDe: hM });
-  for (const x of snaps) rt.pending.push({ t: 'snap', bang, id: x.id, dong: x.dong });
+  if (snaps.length) rt.pending.push({ t: 'snaps', bang, ids: snaps.map(x => x.id), dongs: snaps.map(x => x.dong) });   // 1 câu lệnh cho cả tab
   // mục chờ xem không còn đúng (Sheet đã trở lại giống máy chủ / dòng đã xoá trên Sheet) → bỏ; mục đã xử lý giữ làm lịch sử
   rt.pending.push({ t: 'xungdot_prune', bang, keep: xd.map(x => x.id) });
   rt.flush();
