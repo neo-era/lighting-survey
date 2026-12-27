@@ -10,16 +10,16 @@ set -euo pipefail
 B=/opt/lvp-apps; CF=$B/caddy/Caddyfile
 SITE=khaosat.lavipco.com; EXPORT=1; UNDO=0
 while [ $# -gt 0 ]; do case "$1" in --site) SITE=$2; shift 2;; --no-export) EXPORT=0; shift;; --undo) UNDO=1; shift;; *) echo "?? $1"; exit 2;; esac; done
-TS=$(date +%Y%m%d-%H%M%S); t0=$(date +%s.%N)
+TS=$(date +%Y%m%d-%H%M%S); t0=$(date +%s.%N); SK=${SITE//[^A-Za-z0-9.]/_}
 validate_reload() {
   docker run --rm -v "$B/caddy:/etc/caddy:ro" caddy:2 caddy validate --config /etc/caddy/Caddyfile >/dev/null 2>&1 || { echo "Caddyfile LỖI — trả lại bản trước"; cp "$1" "$CF"; exit 4; }
   docker compose -p lvp-apps exec -T caddy caddy reload --config /etc/caddy/Caddyfile </dev/null >/dev/null
 }
 if [ $UNDO = 1 ]; then
-  BK=$(ls -t $CF.bak-rollback-*-"$SITE" 2>/dev/null | head -1); [ -n "$BK" ] || { echo "không có bản để trả"; exit 3; }
+  BK=$(ls -t $CF.bak-rollback-*-"$SK" 2>/dev/null | head -1); [ -n "$BK" ] || { echo "không có bản để trả"; exit 3; }
   cp "$CF" "$CF.bak-undo-$TS"; cp "$BK" "$CF"; validate_reload "$CF.bak-undo-$TS"; echo "ĐÃ TRẢ khối $SITE từ $BK"; exit 0
 fi
-cp "$CF" "$CF.bak-rollback-$TS-$SITE"
+cp "$CF" "$CF.bak-rollback-$TS-$SK"
 python3 - "$CF" "$SITE" <<'PY'
 import sys
 p, site = sys.argv[1], sys.argv[2]
@@ -36,9 +36,9 @@ while True:
 body = "{\n\t# ĐƯỜNG LÙI — về bản cũ GitHub Pages\n\tredir https://neo-era.github.io/lighting-survey{uri} 302\n}"
 open(p, 'w').write(s[:j] + body + s[k + 1:])
 PY
-validate_reload "$CF.bak-rollback-$TS-$SITE"
+validate_reload "$CF.bak-rollback-$TS-$SK"
 t1=$(date +%s.%N)
-echo "BƯỚC 1 xong: $SITE → 302 GitHub Pages sau $(echo "$t1 - $t0" | bc) giây (bản Caddy cũ: $CF.bak-rollback-$TS-$SITE)"
+echo "BƯỚC 1 xong: $SITE → 302 GitHub Pages sau $(python3 -c "print(round($t1-$t0,1))") giây (bản Caddy cũ: $CF.bak-rollback-$TS-$SK)"
 if [ $EXPORT = 1 ]; then
   SINCE=$(cat $B/apps/ls-cutover-at 2>/dev/null) || { echo "THIẾU mốc chuyển $B/apps/ls-cutover-at — xuất toàn bộ thay đổi"; SINCE=1970-01-01T00:00:00Z; }
   OUT=$B/rollback/$TS; mkdir -p "$OUT"
