@@ -26,5 +26,8 @@ for v in caddy_data ls_images ls_files; do
 done
 docker run --rm -v "$PWD":/s:ro -v "$D":/o alpine@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e sh -c "tar czf /o/secrets.tgz -C /s secrets caddy compose.yml && chown $ME /o/secrets.tgz && chmod 600 /o/secrets.tgz"
 ( cd "$D" && sha256sum * > SHA256SUMS )
+# NAS có ACL kế thừa (bỏ qua umask) → ép quyền: chỉ chủ đọc/ghi
+chmod 600 "$D"/*; chmod 700 "$D"
+command -v setfacl >/dev/null && setfacl -b "$D" "$D"/* 2>/dev/null || true
 [ $TEST = 0 ] && find "$ROOT" -mindepth 1 -maxdepth 1 -type d -mtime +30 -exec rm -rf {} +
 echo "OK $D"
