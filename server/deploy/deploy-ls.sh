@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# Triển khai ls-api + giao diện khaosat vào khu app /opt/lvp-apps (KHÔNG đụng /opt/cstm)
+#   deploy-ls.sh <git-ref> [trial]
+set -euo pipefail
+REF=${1:-server-migration}; MODE=${2:-trial}
+B=/opt/lvp-apps; A=$B/apps/lighting-survey
+cd "$B"
+if [ ! -d "$A/.git" ]; then git clone -q https://github.com/neo-era/lighting-survey.git "$A"; fi
+git -C "$A" fetch -q origin "$REF" && git -C "$A" checkout -q -f FETCH_HEAD
+SHA=$(git -C "$A" rev-parse --short HEAD); echo "== nguồn @ $SHA"
+
+echo "== bí mật"
+gen() { [ -f "secrets/$1" ] || { openssl rand -hex 32 > "secrets/$1"; echo "  tạo $1"; }; chmod 600 "secrets/$1"; }
+gen ls_db_password
+if [ "$MODE" = trial ]; then gen ls_auth_hmac_key; gen ls_password_pepper; fi   # bản thử: khoá tạm (chưa phải khoá thật của GAS)
+PW=$(cat secrets/ls_db_password)
+echo "postgres://lighting_survey:$PW@postgres-apps:5432/lighting_survey" > secrets/ls_database_url; chmod 600 secrets/ls_database_url
+
+echo "== CSDL"
+docker compose -p lvp-apps exec -T postgres-apps psql -U postgres -v ON_ERROR_STOP=1 -q <<SQL >/dev/null
+DO \$\$ BEGIN
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='lighting_survey') THEN CREATE ROLE lighting_survey LOGIN PASSWORD '$PW';
+  ELSE ALTER ROLE lighting_survey PASSWORD '$PW'; END IF;
+END \$\$;
+SQL
+docker compose -p lvp-apps exec -T postgres-apps psql -U postgres -tAc "SELECT 1 FROM pg_database WHERE datname='lighting_survey'" </dev/null | grep -q 1 \
+  || docker compose -p lvp-apps exec -T postgres-apps psql -U postgres -c "CREATE DATABASE lighting_survey OWNER lighting_survey" </dev/null >/dev/null
+echo "  CSDL lighting_survey sẵn sàng"
+
+echo "== image ls-api"
+docker build -q -f "$A/server/Dockerfile" --build-arg REVISION="$SHA" -t "lvp/ls-api:$SHA" -t lvp/ls-api:current "$A" >/dev/null
+echo "  lvp/ls-api:$SHA"
+
+echo "== compose"
+python3 - "$MODE" <<'PY'
+import sys, re
+mode = sys.argv[1]
+p = '/opt/lvp-apps/compose.yml'; s = open(p).read()
+svc = '''  ls-api:
+    <<: *hard
+    image: lvp/ls-api:current
+    environment:
+      TZ: Asia/Ho_Chi_Minh
+      DATABASE_URL_FILE: /run/secrets/ls_database_url
+      AUTH_HMAC_KEY_FILE: /run/secrets/ls_auth_hmac_key
+      PASSWORD_PEPPER_FILE: /run/secrets/ls_password_pepper
+      IMAGE_DIR: /data/images
+      FILE_DIR: /data/files
+      PUBLIC_BASE_URL: https://khaosat.lavipco.com
+      PUB_KEYS: 2PACX-1vRjBdN5epr38kL2jLituPUC4wJO_Ohr_AsFpzaZh6Azxxs_gkzGT5s3JiZ1uFkNQFP5epR2U_wYT6wT=1qZ5enFXSiDq23JPpgkng5q7bWNNQbeTqRxHDaHTbSf4,2PACX-1vRzNnhFDaoZgyX-jqCUuVkq0NsdqasekQd53CoaI3racianUs--NgA1ZWjkz1wKRoFrhmUuOaO2_7xA=1u1KIDPX5INt-9bI6EDK-K6VKSCJAoey7drElKW3rLS0
+      SCHEDULER: "%s"
+      GAS_LOG: "1"
+    secrets: [ls_database_url, ls_auth_hmac_key, ls_password_pepper]
+    volumes: ["ls_images:/data/images", "ls_files:/data/files"]
+    tmpfs: [/tmp]
+    networks: [apps, egress]
+    depends_on: [postgres-apps]
+    mem_limit: 768m
+    cpus: 1.0
+    read_only: true
+    cap_drop: [ALL]
+''' % ('off' if mode == 'trial' else 'on')
+s = re.sub(r'  ls-api:\n(?:    .*\n|      .*\n)+', '', s)                       # thay khối cũ nếu có
+s = s.replace('\nsecrets:\n', '\n' + svc + 'secrets:\n', 1)
+for name in ['ls_database_url', 'ls_auth_hmac_key', 'ls_password_pepper']:
+    if name + ':' not in s.split('\nsecrets:\n', 1)[1]:
+        s = s.replace('\nsecrets:\n', '\nsecrets:\n  %s: { file: ./secrets/%s }\n' % (name, name), 1)
+if 'ls_images: {}' not in s:
+    s = s.replace('pg_apps: {} }', 'pg_apps: {}, ls_images: {}, ls_files: {} }', 1)
+if '"ls_images:/srv/img:ro"' not in s:
+    s = s.replace('"caddy_config:/config"]', '"caddy_config:/config", "ls_images:/srv/img:ro"]', 1)
+open(p, 'w').write(s)
+PY
+docker compose -p lvp-apps config -q && echo "  compose OK"
+
+echo "== giao diện"
+bash "$A/server/deploy/build-frontend.sh" "$A" "$B/site/khaosat" "$MODE"
+
+echo "== Caddy"
+python3 - <<'PY'
+import re
+p = '/opt/lvp-apps/caddy/Caddyfile'; s = open(p).read()
+blk = '''https://khaosat.lavipco.com:8443 {
+	import chi_tls_alpn
+	request_body {
+		max_size 60MB
+	}
+	encode zstd gzip
+	handle /api/* {
+		reverse_proxy ls-api:3000
+	}
+	handle_path /img/* {
+		root * /srv/img
+		header Cache-Control "public, max-age=2592000"
+		file_server
+	}
+	handle {
+		root * /srv/site/khaosat
+		@html path / /index.html *.html /sw.js
+		header @html Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}
+'''
+s = re.sub(r'https://khaosat\.lavipco\.com:8443 \{.*?\n\}\n', blk, s, flags=re.S)
+open(p, 'w').write(s)
+PY
+docker run --rm -v "$B/caddy:/etc/caddy:ro" caddy:2 caddy validate --config /etc/caddy/Caddyfile 2>&1 | tail -1
+
+echo "== khởi động"
+docker compose -p lvp-apps up -d --remove-orphans 2>&1 | grep -v -E 'Running|Pulling' || true
+sleep 6
+docker compose -p lvp-apps exec -T caddy caddy reload --config /etc/caddy/Caddyfile </dev/null 2>&1 | tail -1
+docker compose -p lvp-apps ps --format '{{.Service}} {{.Status}}'
