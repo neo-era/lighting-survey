@@ -28,7 +28,9 @@ const toCsv = rows => codec.renderPubCsv(new Book({ id: 'x', name: 'x', sheets: 
   const dump = async () => (await pool.query("SELECT r, vals, nguon, nhap_luc FROM ws_rows WHERE book_id=$1 ORDER BY r", [BOOK])).rows;
   const xd = async () => (await pool.query("SELECT id, trang_thai FROM sheet_xung_dot WHERE bang=$1 ORDER BY id", ['K9TEST/' + TAB])).rows;
   try {
-    // dựng: máy chủ đã có 2 dòng nhập từ Sheet
+    // dựng: máy chủ đã có 2 dòng nhập từ Sheet (xoá dấu vết lần chạy trước, kể cả ảnh chụp)
+    await pool.query('DELETE FROM sheet_anh_chup WHERE bang=$1', ['K9TEST/' + TAB]);
+    await pool.query('DELETE FROM ws_books WHERE id=$1', [BOOK]);
     const c = await pool.connect();
     try { await c.query('BEGIN'); await db.insertBook(c, { id: BOOK, name: 'K9TEST', sheets: [{ gid: GID, name: TAB, rows: sheetRows.map((r, i) => i ? codec.typeRows([H, r]).rows[1] : r).map(r => r.map(codec.encCell)) }] }, true, { nguon: 'sheet' }); await c.query('COMMIT'); }
     finally { c.release(); }
@@ -56,9 +58,10 @@ const toCsv = rows => codec.renderPubCsv(new Book({ id: 'x', name: 'x', sheets: 
     }
   } finally {
     await pool.query('DELETE FROM sheet_xung_dot WHERE bang=$1', ['K9TEST/' + TAB]);
+    await pool.query('DELETE FROM sheet_anh_chup WHERE bang=$1', ['K9TEST/' + TAB]);
     await pool.query('DELETE FROM ws_books WHERE id=$1', [BOOK]);
     fs.rmSync(dir, { recursive: true, force: true });
-    const left = (await pool.query('SELECT (SELECT count(*) FROM ws_rows WHERE book_id=$1)::int + (SELECT count(*) FROM sheet_xung_dot WHERE bang=$2)::int n', [BOOK, 'K9TEST/' + TAB])).rows[0].n;
+    const left = (await pool.query('SELECT (SELECT count(*) FROM ws_rows WHERE book_id=$1)::int + (SELECT count(*) FROM sheet_xung_dot WHERE bang=$2)::int + (SELECT count(*) FROM sheet_anh_chup WHERE bang=$2)::int n', [BOOK, 'K9TEST/' + TAB])).rows[0].n;
     console.log('dọn dẹp: còn ' + left + ' dòng thử');
     await pool.end();
   }
