@@ -21,7 +21,9 @@ try {
   out.steps.danhMucApp = apps.map(t => t.slice(0, 80));
   await page.click('#appList .u:has-text("kehoach")'); await page.waitForSelector('#dApp[open]');
   await page.selectOption('#fApp2 [name=trang_thai]', 'bat'); await page.click('#btnAppSave');
-  await page.waitForSelector('#dApp:not([open])'); await page.waitForTimeout(500);
+  await page.waitForFunction(() => !document.querySelector('#dApp').open || document.querySelector('#eApp').textContent, null, { timeout: 15000 });
+  out.steps.loiLuuApp = await page.textContent('#eApp');
+  await page.waitForTimeout(500);
   out.steps.batKehoach = (await page.textContent('#appList .u:has-text("kehoach")')).includes('Bật');
   await page.screenshot({ path: '/out/k11-ung-dung.png' });
   // người dùng: tạo kiemthu.ka có quyền khaosat (user, Hung) + kehoach (admin)
