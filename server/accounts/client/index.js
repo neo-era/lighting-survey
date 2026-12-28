@@ -27,7 +27,7 @@ function createClient(opts) {
     let j = {}; try { j = await r.json(); } catch (e) { /* */ }
     return { code: r.status, j };
   }
-  // Trả nguyên kết quả để app hiện thông báo tiếng Việt (j.message): status ok | must_change_password | error | locked | no_access …
+  // Trả nguyên kết quả để app hiện thông báo tiếng Việt (j.message): status ok | must_change_password | error (sai MK hoặc không có quyền app — cố ý giống nhau) | locked …
   const login = async (ten, matKhau, o = {}) => (await post('/internal/auth/login', { ten, matKhau, ip: o.ip || '' })).j;
   const changePassword = async (ten, matKhau, matKhauMoi, o = {}) => (await post('/internal/auth/change-password', { ten, matKhau, matKhauMoi, ip: o.ip || '' })).j;
   const exchange = async ma => (await post('/internal/auth/exchange', { ma })).j;

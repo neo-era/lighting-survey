@@ -74,3 +74,6 @@ Bật lại: `bash scripts/rollback-khaosat.sh --undo`. Dòng chỉ có ở máy
   - Trang đăng nhập chung `https://taikhoan.lavipco.com/dang-nhap?app=<ma>&quay_ve=<URL đã đăng ký>` cấp mã một lần (2 phút).
   - kehoach hiện **chưa nối** (app vẫn dùng tài khoản riêng của nó). Nối là việc của phiên kehoach theo mục 6 tài liệu.
 - Người có quyền ở hơn một app chỉ sửa được mật khẩu, trạng thái hay tên ở **taikhoan**. Quản trị trong một app (vd admin khaosat) chỉ đổi được quyền ở app đó.
+
+## Việc sau (chưa làm)
+- [ ] ls-api đang dùng chuỗi kết nối toàn quyền vào `lvp_accounts` — chuyển sang role Postgres hạn chế (chỉ các bảng/lệnh ls-api cần).

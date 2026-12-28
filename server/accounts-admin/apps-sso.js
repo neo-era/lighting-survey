@@ -69,6 +69,10 @@ function cleanAppConfig(b, existing) {
 function allowedReturn(appRow, url) {
   let u; try { u = new URL(String(url || '')); } catch (e) { return false; }
   if (u.protocol !== 'https:' || u.username || u.password) return false;
+  // Phần đường dẫn (sau host, trước ?/#): cấm '\', '//', '%2F%2F', '%5C' (không phân biệt hoa/thường), kể cả ghép '/%2F' — app đích
+  // có thể giải mã/chuẩn hoá đường dẫn rồi tự chuyển hướng ra ngoài. Xét chuỗi gốc (URL() tự đổi '\' thành '/') đã giải %2F/%5C.
+  const rawPath = String(url).replace(/^\s*https:\/\/[^/?#\\]*/i, '').split(/[?#]/)[0].replace(/%2f/gi, '/').replace(/%5c/gi, '\\');
+  if (/\\|\/\//.test(rawPath) || /\/\//.test(u.pathname)) return false;
   const list = (appRow.quay_ve && appRow.quay_ve.length) ? appRow.quay_ve : (appRow.dia_chi ? [appRow.dia_chi + '/'] : []);
   return list.some(p => { let q; try { q = new URL(p); } catch (e) { return false; } return q.origin === u.origin && u.pathname.startsWith(q.pathname); });
 }
@@ -187,13 +191,14 @@ function setup(app, iapp, ctx) {
     }
     const u = await userApp(ma, 'n.ten_dang_nhap=$2::citext', String(ten));
     const ok = u ? acc.verifyPassword(String(matKhau || ''), u.mat_khau_bam) : (acc.verifyPassword('x', 'pbkdf2sha256$10000$x$y'), false);
-    if (!ok) {
+    // Đúng MK nhưng không có quyền app → trả Y HỆT sai MK (401, cùng thông báo) và vẫn đếm vào chặn dò:
+    // app gọi (hoặc người dò qua trang chung) không phân biệt được "MK đúng" với "MK sai".
+    if (!ok || !u.vai_tro) {
       await failAdd(...[ku, ki].filter(Boolean));
-      await log(pool, ten || '?', 'dang_nhap_sai', ten, { ung_dung: ma }, clientIp || '');
+      await log(pool, ten || '?', 'dang_nhap_sai', ten, { ung_dung: ma, ...(ok ? { ly_do: 'khong_co_quyen_app' } : {}) }, clientIp || '');
       no(rep, 401, 'error', 'Sai tên đăng nhập hoặc mật khẩu.'); return null;
     }
     await failClear(ku);
-    if (!u.vai_tro) { no(rep, 403, 'no_access', 'Tài khoản không có quyền dùng app này.'); return null; }
     const se = stateErr(u); if (se) { no(rep, 403, 'locked', se); return null; }
     return u;
   }
@@ -230,8 +235,9 @@ function setup(app, iapp, ctx) {
   iapp.post('/internal/auth/exchange', async (req, rep) => {
     const ma = req.appRow.ma, code = String((req.body || {}).ma || '');
     if (!/^[A-Za-z0-9_-]{30,60}$/.test(code)) return no(rep, 400, 'error', 'Mã không hợp lệ.');
-    const r = (await pool.query('DELETE FROM ma_mot_lan WHERE ma_bam=$1 RETURNING ung_dung, nguoi_dung_id, het_han > now() AS con_han, ip', [sha(code)])).rows[0];   // dùng 1 lần: xoá ngay
-    if (!r || !r.con_han || r.ung_dung !== ma) return no(rep, 400, 'error', 'Mã đã dùng, hết hạn hoặc không thuộc app này.');
+    // dùng 1 lần: xoá ngay — CHỈ khi mã thuộc đúng app gọi (app khác đem mã đến đổi thì mã vẫn còn cho app chủ)
+    const r = (await pool.query('DELETE FROM ma_mot_lan WHERE ma_bam=$1 AND ung_dung=$2 RETURNING ung_dung, nguoi_dung_id, het_han > now() AS con_han, ip', [sha(code), ma])).rows[0];
+    if (!r || !r.con_han) return no(rep, 400, 'error', 'Mã đã dùng, hết hạn hoặc không thuộc app này.');
     const u = await userApp(ma, 'n.id=$2', r.nguoi_dung_id);
     if (!u || !u.vai_tro || stateErr(u) || u.buoc_doi_mk) return no(rep, 403, 'no_access', 'Tài khoản không còn quyền dùng app này.');
     return issue(rep, ma, u, req.appRow, r.ip, 'dang_nhap_chung');

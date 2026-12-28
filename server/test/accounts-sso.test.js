@@ -111,7 +111,10 @@ test('C3. API nội bộ: khoá app sai / app chưa bật / người không có 
   assert.strictEqual((await icall('/internal/auth/login', { app: 'kehoach', ten: 'kh.user', matKhau: 'KeHoach123' }, '')).code, 401, 'thiếu khoá');
   assert.strictEqual((await icall('/internal/auth/login', { app: 'taikhoan', ten: 'qt.he.thong', matKhau: 'QuanTri123' }, 'x')).code, 401, 'taikhoan không có khoá API');
   assert.strictEqual((await icall('/internal/auth/login', { app: '../x', ten: 'a', matKhau: 'b' }, 'x')).code, 401);
-  r = await iLogin('kehoach', 'chi.cc', 'ChamCong123'); assert.strictEqual(r.code, 403); assert.strictEqual(r.j.status, 'no_access', 'đúng MK nhưng không có quyền kehoach');
+  // đúng MK nhưng không có quyền kehoach → trả Y HỆT sai MK (không lộ MK đúng), vẫn ghi nhật ký lý do
+  r = await iLogin('kehoach', 'chi.cc', 'ChamCong123'); const rSai = await iLogin('kehoach', 'chi.cc', 'SaiHan999');
+  assert.deepStrictEqual([r.code, r.j], [rSai.code, rSai.j], 'không có quyền app = sai MK'); assert.strictEqual(r.code, 401);
+  assert.ok((await pool.query("SELECT 1 FROM nhat_ky WHERE viec='dang_nhap_sai' AND doi_tuong='chi.cc' AND chi_tiet->>'ly_do'='khong_co_quyen_app'")).rows.length);
   r = await iLogin('kehoach', 'kh.user', 'KeHoach123');
   assert.strictEqual(r.j.status, 'ok'); assert.match(r.j.token, /^v1\./);
   assert.deepStrictEqual([r.j.user.vai_tro, r.j.user.vung, r.j.user.quan_tri, r.j.user.ung_dung], ['khao_sat', ['Q1', 'Q3'], false, 'kehoach']);
@@ -167,6 +170,9 @@ test('C5. chặn dò + buộc đổi mật khẩu qua API nội bộ', async () 
   await seedUser('do.mk', 'DoMatKhau1', [['kehoach', 'admin']]);
   for (let i = 0; i < 5; i++) assert.strictEqual((await iLogin('kehoach', 'do.mk', 'sai' + i)).code, 401);
   assert.strictEqual((await iLogin('kehoach', 'do.mk', 'DoMatKhau1')).code, 429, 'đúng MK vẫn bị chặn sau 5 lần sai');
+  await seedUser('khong.quyen', 'KhongQuyen1', [['chamcong', 'NhanVien']]);
+  for (let i = 0; i < 5; i++) assert.strictEqual((await iLogin('kehoach', 'khong.quyen', 'KhongQuyen1')).code, 401);
+  assert.strictEqual((await iLogin('kehoach', 'khong.quyen', 'KhongQuyen1')).code, 429, 'đúng MK nhưng không có quyền app vẫn đếm vào chặn dò');
   await seedUser('moi.tam', 'TamThoi123', [['kehoach', 'admin']], { doiMk: true });
   const r = await iLogin('kehoach', 'moi.tam', 'TamThoi123');
   assert.strictEqual(r.j.status, 'must_change_password'); assert.ok(!r.j.token);
@@ -183,8 +189,13 @@ test('C6. trang đăng nhập chung: quay_ve lạ bị chặn; mã một lần c
   const info = q => A.inject({ method: 'GET', url: '/sso/app?' + new URLSearchParams(q) });
   assert.strictEqual((await info({ app: 'kehoach', quay_ve: 'https://kehoach.lavipco.com/trang' })).statusCode, 200);
   for (const bad of ['https://evil.example/', 'https://kehoach.lavipco.com.evil.example/', 'http://kehoach.lavipco.com/', 'https://user@kehoach.lavipco.com/',
-    'javascript:alert(1)', '//evil.example/', 'https://chamcong.lavipco.com/'])
+    'javascript:alert(1)', '//evil.example/', 'https://chamcong.lavipco.com/',
+    // đường dẫn có thể bị app đích chuẩn hoá thành chuyển hướng ra ngoài
+    'https://kehoach.lavipco.com/%2F%2Fevil.com', 'https://kehoach.lavipco.com/%2f%2fevil.com', 'https://kehoach.lavipco.com/%2Fevil.com',
+    'https://kehoach.lavipco.com//evil.com', 'https://kehoach.lavipco.com/a//b', 'https://kehoach.lavipco.com/\\evil.com',
+    'https://kehoach.lavipco.com\\evil.com', 'https://kehoach.lavipco.com/x%5Cevil.com', 'https://kehoach.lavipco.com/x%5cevil.com'])
     assert.strictEqual((await info({ app: 'kehoach', quay_ve: bad })).statusCode, 400, bad);
+  assert.strictEqual((await info({ app: 'kehoach', quay_ve: 'https://kehoach.lavipco.com/trang/con?tiep=https://x.y/z' })).statusCode, 200, '// trong query vẫn được');
   assert.strictEqual((await info({ app: 'qlhh', quay_ve: 'https://qlhh.lavipco.com/' })).statusCode, 404, 'app chưa bật');
   const login = (b, h) => call('POST', '/sso/login', { app: 'kehoach', quay_ve: 'https://kehoach.lavipco.com/vao', ten: 'sso.u', matKhau: 'DangNhap123', ...b }, { cookie: '', 'x-csrf-token': '', ...(h || {}) });
   assert.strictEqual((await login({ quay_ve: 'https://evil.example/' })).code, 400);
@@ -194,7 +205,9 @@ test('C6. trang đăng nhập chung: quay_ve lạ bị chặn; mã một lần c
   const u = new URL(ok.j.chuyen); assert.strictEqual(u.origin + u.pathname, 'https://kehoach.lavipco.com/vao');
   const code = u.searchParams.get('ma');
   assert.strictEqual((await icall('/internal/auth/exchange', { app: 'chamcong', ma: code })).code, 400, 'mã của kehoach đem đổi ở chamcong');
-  assert.strictEqual((await icall('/internal/auth/exchange', { app: 'kehoach', ma: code })).code, 400, 'mã đã bị huỷ sau lần dùng sai app');
+  assert.strictEqual((await pool.query('SELECT count(*)::int n FROM ma_mot_lan')).rows[0].n, 1, 'app khác không đốt được mã');
+  const ex0 = await icall('/internal/auth/exchange', { app: 'kehoach', ma: code });
+  assert.strictEqual(ex0.j.status, 'ok', 'app chủ vẫn đổi được mã sau khi app khác thử: ' + JSON.stringify(ex0.j));
   const ok2 = await login({}); const code2 = new URL(ok2.j.chuyen).searchParams.get('ma');
   const ex = await icall('/internal/auth/exchange', { app: 'kehoach', ma: code2 });
   assert.strictEqual(ex.j.status, 'ok'); assert.strictEqual(ex.j.user.ten_dang_nhap, 'sso.u');
@@ -206,7 +219,9 @@ test('C6. trang đăng nhập chung: quay_ve lạ bị chặn; mã một lần c
   assert.strictEqual((await pool.query('SELECT count(*)::int n FROM ma_mot_lan')).rows[0].n, 0);
   // người không có quyền app → không được cấp mã
   await seedUser('chi.cc2', 'ChamCong123', [['chamcong', 'HR']]);
-  const no = await login({ ten: 'chi.cc2', matKhau: 'ChamCong123' }); assert.strictEqual(no.code, 403);
+  const no = await login({ ten: 'chi.cc2', matKhau: 'ChamCong123' }), sai = await login({ ten: 'chi.cc2', matKhau: 'SaiHan999' });
+  assert.deepStrictEqual([no.code, no.j], [401, sai.j], 'trang chung: không có quyền app = sai MK');
+  assert.strictEqual((await login({ quay_ve: 'https://kehoach.lavipco.com/%2F%2Fevil.com' })).code, 400, 'POST cũng chặn quay_ve %2F%2F');
 });
 
 test('C7. quản trị app (vai trò quản trị của khaosat) không sửa được người có quyền app khác — luật ACC_DENY áp cho mọi app', async () => {

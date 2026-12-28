@@ -35,10 +35,10 @@ Trên cstm-srv1 (`deploy-ls.sh` tự sinh khoá cho app đã biết; app mới t
 
 | Lệnh | Thân | Kết quả |
 |---|---|---|
-| `/internal/auth/login` | `{app, ten, matKhau, ip?}` | `{status:'ok', token, het_han_giay, user}` · `must_change_password` · 401 sai MK · 403 `no_access` (không có quyền app) · 403 `locked` · 429 chặn dò |
+| `/internal/auth/login` | `{app, ten, matKhau, ip?}` | `{status:'ok', token, het_han_giay, user}` · `must_change_password` · 401 sai MK **hoặc** không có quyền app (cùng mã, cùng thông báo — không lộ mật khẩu đúng; vẫn đếm vào chặn dò) · 403 `locked` · 429 chặn dò |
 | `/internal/auth/change-password` | `{app, ten, matKhau, matKhauMoi, ip?}` | như login (đổi xong cấp token luôn). Mật khẩu mới ≥ 8 ký tự, có chữ và số |
 | `/internal/auth/whoami` | `{app, token}` | `{status:'ok', user}` hoặc 401 `token_invalid` |
-| `/internal/auth/exchange` | `{app, ma}` | đổi mã một lần (từ trang đăng nhập chung) lấy token |
+| `/internal/auth/exchange` | `{app, ma}` | đổi mã một lần (từ trang đăng nhập chung) lấy token · 400 mã đã dùng/hết hạn/không thuộc app · 403 `no_access` (quyền bị thu hồi sau khi cấp mã) |
 
 `user = {id, ten_dang_nhap, ho_ten, email, don_vi, chuc_vu, ung_dung, vai_tro, quan_tri, nhom[], vung[]}`. `vung` có thể là `['*']` = mọi địa bàn.
 
@@ -57,8 +57,12 @@ Quy tắc máy chủ tài khoản đảm bảo:
 Thay vì tự làm form đăng nhập:
 1. App chuyển người dùng tới `https://taikhoan.lavipco.com/dang-nhap?app=<ma>&quay_ve=<URL của app>`.
    - `quay_ve` phải khớp một tiền tố "URL quay về" đã đăng ký. URL lạ (miền khác, `http://`, có tài khoản trong URL…) bị chặn ngay trên trang.
+   - Phần đường dẫn của `quay_ve` không được chứa `\`, `//`, `%2F%2F` (kể cả `/%2F`) hay `%5C`, không phân biệt hoa/thường → 400. Query (`?…`) không bị xét.
+   - ⚠ **App đích không được tự chuyển hướng tiếp theo đường dẫn nhận về** (vd đọc `req.path`/tham số rồi `redirect()` tới đó).
+     taikhoan chỉ bảo đảm URL quay về thuộc app; nếu app lại chuyển tiếp theo đường dẫn, kẻ xấu có thể dựng `quay_ve` dẫn người dùng ra miền lạ.
+     Sau khi đổi mã, app chuyển về một trang cố định của mình (hoặc chỉ đường dẫn tương đối đã kiểm trong danh sách trang của app).
 2. Người dùng đăng nhập (nếu mật khẩu tạm thì đổi ngay tại đó). Trang chuyển về `quay_ve?ma=<mã một lần>`.
-3. Máy chủ app gọi `/internal/auth/exchange {app, ma}` lấy `token` + `user`. Mã chỉ dùng **1 lần**, hết hạn sau **2 phút**, chỉ đổi được ở đúng app. Đổi sai app thì mã bị huỷ luôn.
+3. Máy chủ app gọi `/internal/auth/exchange {app, ma}` lấy `token` + `user`. Mã chỉ dùng **1 lần**, hết hạn sau **2 phút**, chỉ đổi được ở đúng app. App khác đem mã đến đổi → 400 và mã **vẫn còn** cho app chủ (app khác không đốt được mã).
 4. App tự giữ token trong phiên của mình (cookie HttpOnly của app).
 
 ## 5. Thư viện mẫu (Node)
@@ -109,7 +113,7 @@ Ngoại lệ đang chạy: **khaosat** giữ cách cũ. Tab `TaiKhoan` của gas
 ## 7. Kiểm khi nối app mới (đưa vào sổ bàn giao)
 
 - [ ] App ở trạng thái Bật; có tệp khoá; container app chỉ gắn tệp khoá của nó.
-- [ ] Đăng nhập đúng: vai trò, địa bàn hiển thị đúng; người không có quyền app → "Tài khoản không có quyền dùng app này".
+- [ ] Đăng nhập đúng: vai trò, địa bàn hiển thị đúng; người không có quyền app → "Sai tên đăng nhập hoặc mật khẩu." (cố ý giống sai MK; xem lý do ở nhật ký `dang_nhap_sai`, `ly_do = khong_co_quyen_app`).
 - [ ] Khoá tài khoản ở taikhoan → app đăng xuất ngay ở lần gọi kế; mở khoá phải đăng nhập lại.
 - [ ] Token app khác đưa vào bị từ chối; gọi `/internal/auth/*` từ Internet không được.
-- [ ] (Nếu dùng trang chung) `quay_ve` lạ bị chặn; mã dùng 2 lần bị từ chối.
+- [ ] (Nếu dùng trang chung) `quay_ve` lạ bị chặn (kể cả `%2F%2F`, `\`); mã dùng 2 lần bị từ chối; app không tự chuyển hướng theo đường dẫn nhận về.
