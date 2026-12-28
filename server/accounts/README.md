@@ -56,4 +56,4 @@ Vai trò/nhóm/địa bàn vẫn định nghĩa ở `VaiTro`/`NhomNguoiDung`/`Di
 - Danh mục khaosat: chờ ls-api tối đa 25 s (ls-api tuần tự, job nhập Sheet chiếm 35–60 s); không lấy được → bản tốt gần nhất trong `danh_muc_tam`. Test B9.
 
 ## Cấp tài khoản cho mọi app + đăng nhập dùng chung
-Danh mục app (`ung_dung`: địa chỉ, trạng thái bat/chua_noi/tat, vai trò, nhóm/địa bàn, URL quay về; migration 004). API nội bộ cổng 3101 và trang `/dang-nhap` ở `accounts-admin/apps-sso.js`. Thư viện mẫu `accounts/client/`. Hướng dẫn nối app: `docs/accounts-tich-hop.md`. Test `test/accounts-sso.test.js` (C1–C8).
+Danh mục app (`ung_dung`: địa chỉ, trạng thái bat/chua_noi/tat, vai trò, nhóm/địa bàn, URL quay về; migration 004). API nội bộ cổng 3101 và trang `/dang-nhap` ở `accounts-admin/apps-sso.js`. Thư viện mẫu `accounts/client/`. Hướng dẫn nối app: `docs/accounts-tich-hop.md`. Test `test/accounts-sso.test.js` (C1–C9; C9 = `user-status`).

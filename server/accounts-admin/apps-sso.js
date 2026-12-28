@@ -1,6 +1,6 @@
 // Danh mục app + chuẩn đăng nhập dùng chung cho các app trên máy chủ LAVIPCO.
 //  - Danh mục app (màn hình "Ứng dụng"): mã, tên, địa chỉ, trạng thái, vai trò, nhóm/địa bàn, URL quay về.
-//  - API NỘI BỘ (cổng riêng, chỉ mạng apps, Caddy không chuyển tiếp): /internal/auth/{login,whoami,exchange,change-password}.
+//  - API NỘI BỘ (cổng riêng, chỉ mạng apps, Caddy không chuyển tiếp): /internal/auth/{login,whoami,exchange,change-password,user-status}.
 //    Mỗi app một khoá riêng (tệp acc_app_<ma>_key); token ký bằng khoá dẫn xuất theo app → không dùng chéo app;
 //    token gắn phien_ban người dùng → khoá/đặt lại mật khẩu/bỏ quyền là mọi token cũ hết hiệu lực.
 //  - Trang đăng nhập chung /dang-nhap?app=&quay_ve= → mã một lần (2 phút) → app đổi lấy token qua /internal/auth/exchange.
@@ -231,6 +231,31 @@ function setup(app, iapp, ctx) {
     const u = await userApp(ma, 'n.id=$2', p.u);
     if (!u || Number(u.phien_ban) !== p.v || !u.vai_tro || stateErr(u) || u.buoc_doi_mk) return no(rep, 401, 'token_invalid', 'Phiên đã bị thu hồi — đăng nhập lại.');
     return { status: 'ok', user: userOut(ma, u, req.appRow), het_han: new Date(p.e * 1000).toISOString() };
+  });
+  // user-status: app hỏi trạng thái hiện tại của 1 người Ở CHÍNH APP MÌNH (khoá app ↔ trường app đã kiểm ở preHandler),
+  // dùng khi app giữ liên kết/uỷ quyền do người đó cấp (vd liên kết HĐ của kehoach) — không cần token của người đó.
+  // Luật giống whoami: không có người → not_found; không có quyền app → no_access (không lộ khoá/hết hạn ở app khác);
+  // khoá hoặc hết hạn → locked; buộc đổi MK → must_change; còn lại ok + vai_tro. Không trả gì khác (không băm, email…).
+  const US_MAX = () => Number(process.env.USER_STATUS_MAX_PER_MIN || 600);
+  const usHits = new Map();   // app → [mốc phút, số lần]
+  const usLogged = new Map(); // app|ten|status → lúc ghi nhật ký gần nhất (gọn: mỗi kết quả 1 dòng / 10 phút)
+  iapp.post('/internal/auth/user-status', async (req, rep) => {
+    const ma = req.appRow.ma, ten = String((req.body || {}).ten || '').trim();
+    const min = Math.floor(Date.now() / 60000), h = usHits.get(ma);
+    if (!h || h[0] !== min) usHits.set(ma, [min, 1]); else if (++h[1] > US_MAX()) {
+      if (h[1] === US_MAX() + 1) await log(pool, 'app:' + ma, 'hoi_trang_thai_bi_chan', ma, { ung_dung: ma, gioi_han_phut: US_MAX() }, '');
+      return no(rep, 429, 'rate_limited', 'Hỏi trạng thái quá nhiều — thử lại sau 1 phút.');
+    }
+    if (!/^[A-Za-z0-9._-]{2,40}$/.test(ten)) return no(rep, 400, 'error', 'Tên đăng nhập không hợp lệ.');
+    const u = await userApp(ma, 'n.ten_dang_nhap=$2::citext', ten);
+    const status = !u ? 'not_found' : !u.vai_tro ? 'no_access' : stateErr(u) ? 'locked' : u.buoc_doi_mk ? 'must_change' : 'ok';
+    const lk = ma + '|' + ten.toLowerCase() + '|' + status, now = Date.now();
+    if (!(usLogged.get(lk) > now - 600e3)) {
+      if (usLogged.size > 20000) usLogged.clear();
+      usLogged.set(lk, now);
+      await log(pool, 'app:' + ma, 'hoi_trang_thai', ten, { ung_dung: ma, ket_qua: status }, '');
+    }
+    return { status, vai_tro: status === 'ok' ? u.vai_tro : null };
   });
   iapp.post('/internal/auth/exchange', async (req, rep) => {
     const ma = req.appRow.ma, code = String((req.body || {}).ma || '');

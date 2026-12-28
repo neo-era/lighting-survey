@@ -38,6 +38,7 @@ Trên cstm-srv1 (`deploy-ls.sh` tự sinh khoá cho app đã biết; app mới t
 | `/internal/auth/login` | `{app, ten, matKhau, ip?}` | `{status:'ok', token, het_han_giay, user}` · `must_change_password` · 401 sai MK **hoặc** không có quyền app (cùng mã, cùng thông báo — không lộ mật khẩu đúng; vẫn đếm vào chặn dò) · 403 `locked` · 429 chặn dò |
 | `/internal/auth/change-password` | `{app, ten, matKhau, matKhauMoi, ip?}` | như login (đổi xong cấp token luôn). Mật khẩu mới ≥ 8 ký tự, có chữ và số |
 | `/internal/auth/whoami` | `{app, token}` | `{status:'ok', user}` hoặc 401 `token_invalid` |
+| `/internal/auth/user-status` | `{app, ten}` | `{status, vai_tro}` — `status`: `ok` · `locked` (khoá/hết hạn) · `no_access` (không có quyền app này) · `not_found` · `must_change` (buộc đổi MK); `vai_tro` chỉ có khi `ok`. Không trả gì khác. 429 `rate_limited` khi quá `USER_STATUS_MAX_PER_MIN` (mặc định 600/phút/app) |
 | `/internal/auth/exchange` | `{app, ma}` | đổi mã một lần (từ trang đăng nhập chung) lấy token · 400 mã đã dùng/hết hạn/không thuộc app · 403 `no_access` (quyền bị thu hồi sau khi cấp mã) |
 
 `user = {id, ten_dang_nhap, ho_ten, email, don_vi, chuc_vu, ung_dung, vai_tro, quan_tri, nhom[], vung[]}`. `vung` có thể là `['*']` = mọi địa bàn.
@@ -51,6 +52,15 @@ Quy tắc máy chủ tài khoản đảm bảo:
 - Hạn token 12 giờ.
 
 **App phải gọi `whoami` ở mỗi yêu cầu cần quyền.** Có thể nhớ kết quả tối đa 60 giây. Đừng tự giải mã token.
+
+### Hỏi trạng thái người dùng (`user-status`)
+Dùng khi app giữ một **liên kết/uỷ quyền do người dùng cấp** và cần biết người cấp còn được dùng app không, mà không có token của họ
+(vd kehoach: liên kết HĐ do người cấp tạo). Luật giống `whoami`, áp cho **đúng app gọi**:
+- Khoá app chỉ hỏi được về app của chính nó (khoá app A với `app:'B'` → 401). Người chỉ có quyền app khác → `no_access` (không lộ khoá/hết hạn ở app khác).
+- Đổi mật khẩu **không** đổi trạng thái (khác `whoami`: token gắn phiên). Mở khoá → lại `ok` ngay.
+- Nhật ký gọn: `hoi_trang_thai` mỗi (app, tên, kết quả) tối đa 1 dòng / 10 phút; `hoi_trang_thai_bi_chan` khi bị giới hạn tần suất.
+- App nên nhớ kết quả ≤ 60 s. taikhoan không trả lời (mạng, 5xx, 429) → app tự dự phòng, **không** coi là `ok`
+  (thư viện mẫu `tk.userStatus(ten)` ném `TaiKhoanError` trong các trường hợp đó).
 
 ## 4. Trang đăng nhập chung (tuỳ chọn)
 
@@ -79,6 +89,9 @@ else showError(r.message);                                       // thông báo 
 
 // mỗi yêu cầu cần quyền
 const me = await tk.whoami(sessionToken);                        // null → về trang đăng nhập
+
+// liên kết do người khác cấp (không có token của họ)
+const st = await tk.userStatus(nguoiCap);                        // st.status === 'ok' mới cho dùng; lỗi → TaiKhoanError
 if (!me) return redirect(tk.loginUrl('https://kehoach.lavipco.com/vao'));
 
 // trang /vao (sau đăng nhập chung)

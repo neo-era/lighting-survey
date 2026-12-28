@@ -236,8 +236,63 @@ test('C7. quản trị app (vai trò quản trị của khaosat) không sửa đ
   assert.ok(acc.verifyPassword('NhieuApp123', (await pool.query('SELECT mat_khau_bam FROM nguoi_dung WHERE id=$1', [id])).rows[0].mat_khau_bam));
 });
 
-test('C8. thư viện mẫu server/accounts/client nói chuyện được với API nội bộ thật (cổng riêng)', async () => {
-  const { createClient } = require('../accounts/client');
+test('C9. user-status: app chỉ hỏi được về chính app mình; ok/locked/no_access/not_found/must_change; không lộ thông tin khác; giới hạn tần suất; nhật ký gọn', async () => {
+  const id = await seedUser('trang.thai', 'TrangThai123', [['kehoach', 'admin'], ['chamcong', 'HR']]);
+  await seedUser('chi.cc3', 'ChamCong123', [['chamcong', 'HR']]);
+  await seedUser('tam.mk', 'TamThoi123', [['kehoach', 'khao_sat']], { doiMk: true });
+  await call('PUT', '/api/apps/kehoach', { trang_thai: 'bat' }); await call('PUT', '/api/apps/chamcong', { trang_thai: 'bat' });
+  const st = (app, ten, key) => icall('/internal/auth/user-status', { app, ten }, key);
+  let r = await st('kehoach', 'trang.thai');
+  assert.deepStrictEqual([r.code, r.j], [200, { status: 'ok', vai_tro: 'admin' }], 'chỉ status + vai_tro');
+  assert.deepStrictEqual((await st('kehoach', 'TRANG.THAI')).j.status, 'ok', 'không phân biệt hoa/thường');
+  // khoá app sai / khoá app khác hỏi thay / thiếu khoá → 401
+  assert.strictEqual((await st('kehoach', 'trang.thai', 'sai')).code, 401);
+  assert.strictEqual((await st('kehoach', 'trang.thai', KEYS.chamcong)).code, 401, 'khoá chamcong hỏi thay kehoach');
+  assert.strictEqual((await st('kehoach', 'trang.thai', '')).code, 401);
+  assert.strictEqual((await st('taikhoan', 'qt.he.thong', 'x')).code, 401);
+  // khoá chamcong hỏi về chamcong: vai trò của chamcong, không phải kehoach
+  assert.deepStrictEqual((await st('chamcong', 'trang.thai')).j, { status: 'ok', vai_tro: 'HR' });
+  assert.deepStrictEqual((await st('kehoach', 'chi.cc3')).j, { status: 'no_access', vai_tro: null }, 'chỉ có quyền app khác');
+  assert.deepStrictEqual((await st('kehoach', 'khong.ton.tai')).j, { status: 'not_found', vai_tro: null });
+  assert.deepStrictEqual((await st('kehoach', 'tam.mk')).j, { status: 'must_change', vai_tro: null });
+  assert.strictEqual((await st('kehoach', "x' OR 1=1 --")).code, 400);
+  // khoá ở taikhoan → locked; mở khoá → ok (không cần đăng nhập lại: trạng thái, không phải phiên)
+  await call('POST', `/api/users/${id}/lock`, { ly_do: 'thử' });
+  assert.deepStrictEqual((await st('kehoach', 'trang.thai')).j, { status: 'locked', vai_tro: null });
+  await call('POST', `/api/users/${id}/unlock`);
+  assert.strictEqual((await st('kehoach', 'trang.thai')).j.status, 'ok');
+  // hết hạn → locked
+  await pool.query("UPDATE nguoi_dung SET het_han = now() - interval '3 days' WHERE id=$1", [id]);
+  assert.strictEqual((await st('kehoach', 'trang.thai')).j.status, 'locked');
+  await pool.query('UPDATE nguoi_dung SET het_han = NULL WHERE id=$1', [id]);
+  // đổi mật khẩu (phiên tăng) KHÔNG đổi trạng thái
+  await pool.query('UPDATE nguoi_dung SET phien_ban = phien_ban + 1 WHERE id=$1', [id]);
+  assert.strictEqual((await st('kehoach', 'trang.thai')).j.status, 'ok');
+  // bỏ quyền kehoach → no_access ở kehoach, chamcong vẫn ok
+  await call('DELETE', `/api/users/${id}/apps/kehoach`);
+  assert.strictEqual((await st('kehoach', 'trang.thai')).j.status, 'no_access');
+  assert.strictEqual((await st('chamcong', 'trang.thai')).j.status, 'ok');
+  // app tắt → 403
+  await call('PUT', '/api/apps/chamcong', { trang_thai: 'tat' });
+  assert.strictEqual((await st('chamcong', 'trang.thai')).code, 403);
+  await call('PUT', '/api/apps/chamcong', { trang_thai: 'bat' });
+  // nhật ký gọn: mỗi (app, tên, kết quả) 1 dòng / 10 phút
+  const n = (await pool.query("SELECT count(*)::int n FROM nhat_ky WHERE viec='hoi_trang_thai' AND doi_tuong ILIKE 'trang.thai' AND chi_tiet->>'ung_dung'='kehoach' AND chi_tiet->>'ket_qua'='ok'")).rows[0].n;
+  assert.strictEqual(n, 1, 'gọi nhiều lần cùng kết quả chỉ ghi 1 dòng');
+  assert.ok(!JSON.stringify((await pool.query("SELECT chi_tiet FROM nhat_ky WHERE viec='hoi_trang_thai'")).rows).includes('pbkdf2'));
+  // giới hạn tần suất theo app
+  process.env.USER_STATUS_MAX_PER_MIN = '5';
+  try {
+    let last; for (let i = 0; i < 8; i++) last = await st('chamcong', 'trang.thai');
+    assert.strictEqual(last.code, 429); assert.strictEqual(last.j.status, 'rate_limited');
+    assert.ok((await pool.query("SELECT 1 FROM nhat_ky WHERE viec='hoi_trang_thai_bi_chan' AND chi_tiet->>'ung_dung'='chamcong'")).rows.length);
+  } finally { delete process.env.USER_STATUS_MAX_PER_MIN; }
+  // trên cổng công khai (Internet qua Caddy) → 404
+  assert.strictEqual((await A.inject({ method: 'POST', url: '/internal/auth/user-status', payload: JSON.stringify({ app: 'kehoach', ten: 'trang.thai' }), headers: { 'content-type': 'application/json', 'x-app-key': KEYS.kehoach } })).statusCode, 404);
+});
+
+test('C8. thư viện mẫu server/accounts/client nói chuyện được với API nội bộ thật (cổng riêng), kể cả userStatus', async () => {
+  const { createClient, TaiKhoanError } = require('../accounts/client');
   const addr = await A.internal.listen({ host: '127.0.0.1', port: 0 });
   try {
     await seedUser('thu.vien', 'ThuVien123', [['kehoach', 'admin', '']]);
@@ -250,5 +305,9 @@ test('C8. thư viện mẫu server/accounts/client nói chuyện được với 
     assert.match(tk.loginUrl('https://kehoach.lavipco.com/'), /\/dang-nhap\?app=kehoach&quay_ve=https%3A%2F%2Fkehoach\.lavipco\.com%2F$/);
     const bad = createClient({ app: 'kehoach', baseUrl: addr, key: 'sai' });
     assert.notStrictEqual((await bad.login('thu.vien', 'ThuVien123')).status, 'ok');
+    assert.deepStrictEqual(await tk.userStatus('thu.vien'), { status: 'ok', vai_tro: 'admin' });
+    assert.deepStrictEqual(await tk.userStatus('khong.co.ai'), { status: 'not_found', vai_tro: null });
+    await assert.rejects(bad.userStatus('thu.vien'), e => e instanceof TaiKhoanError && e.httpCode === 401, 'khoá sai → ném lỗi, không coi là ok');
   } finally { await A.internal.close(); }
 });
+
