@@ -218,7 +218,10 @@ PY
 docker run --rm -v "$B/caddy:/etc/caddy:ro" "$(grep -oE 'caddy:2@sha256:[0-9a-f]{64}' $B/compose.yml | head -1)" caddy validate --config /etc/caddy/Caddyfile 2>&1 | tail -1
 
 echo "== khởi động"
-docker compose -p lvp-apps up -d --remove-orphans 2>&1 | grep -v -E 'Running|Pulling' || true
+# ⚠ Khu /opt/lvp-apps dùng chung (chamcong, kehoach… khai ở compose.<app>.yml riêng): KHÔNG --remove-orphans,
+#   KHÔNG "up" không chỉ định service — sẽ gỡ/khởi động lại container app khác (sự cố 28/12/2026). Xem SONG-SONG.md.
+docker compose -p lvp-apps up -d --no-recreate postgres-apps 2>&1 | grep -v -E 'Running|Pulling' || true   # CSDL dùng chung: chỉ bật nếu đang tắt, không tạo lại
+docker compose -p lvp-apps up -d --no-deps ls-api accounts-admin caddy 2>&1 | grep -v -E 'Running|Pulling' || true
 sleep 6
 docker compose -p lvp-apps exec -T caddy caddy reload --config /etc/caddy/Caddyfile </dev/null 2>&1 | tail -1
 docker compose -p lvp-apps ps --format '{{.Service}} {{.Status}}'

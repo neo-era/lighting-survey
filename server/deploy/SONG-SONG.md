@@ -3,6 +3,15 @@
 **Trạng thái mặc định, lâu dài.** Bản cũ chạy nguyên như trước: không đóng băng, không chuyển hướng, không sửa Apps Script/Sheet.
 Chuyển hẳn chỉ khi anh Lâm ra lệnh → `CHUYEN-HAN-du-phong.md`.
 
+## ⚠ Khu `/opt/lvp-apps` dùng CHUNG nhiều app — cẩn thận với `docker compose`
+Project `lvp-apps` gồm `compose.yml` (khaosat, tài khoản, Caddy, Postgres) **và** compose phụ của app khác: `compose.chamcong.yml`
+(chamcong-api, chamcong-sync), `compose.kehoach.yml` (kehoach…). Lệnh compose chỉ nạp `compose.yml` coi các container kia là "mồ côi".
+- **KHÔNG** chạy `docker compose -p lvp-apps … --remove-orphans` — gỡ luôn container chamcong/kehoach (sự cố sáng 28/12/2026: `deploy-ls.sh` tắt cả chamcong và kehoach).
+- **KHÔNG** chạy `docker compose -p lvp-apps down`, và **KHÔNG** `up -d` không chỉ định service — luôn ghi rõ service của mình kèm `--no-deps`
+  (`deploy-ls.sh`: `up -d --no-deps ls-api accounts-admin caddy`; Postgres dùng chung chỉ `up -d --no-recreate postgres-apps`).
+- App khác bật lại bằng lệnh vận hành của chính nó, vd `CHAMCONG_SHA=<commit> docker compose -p lvp-apps -f compose.yml -f compose.chamcong.yml up -d --no-deps chamcong-api chamcong-sync`.
+- Test `server/test/deploy-scripts.test.js` (N) chặn tái phát trong `server/deploy/`.
+
 ## Ai ghi vào đâu
 | | Bản cũ `neo-era.github.io/lighting-survey` | Bản mới `khaosat.lavipco.com` |
 |---|---|---|

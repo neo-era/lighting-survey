@@ -143,3 +143,28 @@ test('M. NAS: lỗi → KHÔNG xoá bản cũ; ĐẠT → chỉ xoá bản tốt
   for (const n of old.slice(1)) assert.ok(fs.existsSync(path.join(root, n)), 'không được xoá ' + n);
   assert.strictEqual(fs.readdirSync(root).filter(n => /_LOI$/.test(n)).length, 2);   // bản cũ + bản lỗi vừa rồi
 });
+
+// Sự cố 28/12/2026: deploy-ls.sh chạy "compose up -d --remove-orphans" → gỡ chamcong-api/-sync, kehoach (khai ở compose.<app>.yml riêng).
+// Khu /opt/lvp-apps dùng chung nhiều app: mọi lệnh compose trong server/deploy phải chỉ định đúng service của mình.
+test('N. server/deploy: không --remove-orphans, không compose down, mọi "compose up" đều chỉ định service', () => {
+  const files = fs.readdirSync(DEP).filter(f => /\.(sh|service|timer|mjs|js)$/.test(f));
+  assert.ok(files.includes('deploy-ls.sh'));
+  for (const f of files) {
+    const lines = fs.readFileSync(path.join(DEP, f), 'utf8').split('\n');
+    lines.forEach((raw, i) => {
+      const l = raw.replace(/(^|\s)#.*$/, '');          // bỏ chú thích
+      const at = f + ':' + (i + 1) + ' → ' + raw.trim();
+      assert.doesNotMatch(l, /--remove-orphans/, at);
+      assert.doesNotMatch(l, /\bcompose\b[^|;&]*\s(down|rm|kill)\b/, at);
+      const m = l.match(/\bcompose\b([^|;&]*)\sup\b([^|;&>]*)/);
+      if (m) {
+        const svcs = m[2].replace(/"[^"]*"|'[^']*'/g, '').split(/\s+/).filter(t => t && !t.startsWith('-') && !/^\d/.test(t));
+        assert.ok(svcs.length > 0, 'compose up phải chỉ định service: ' + at);
+        assert.ok(!svcs.some(t => /chamcong|kehoach/.test(t)), 'không đụng service app khác: ' + at);
+      }
+    });
+  }
+  const d = fs.readFileSync(path.join(DEP, 'deploy-ls.sh'), 'utf8');
+  assert.match(d, /up -d --no-deps ls-api accounts-admin caddy/);
+  assert.match(d, /up -d --no-recreate postgres-apps/);
+});
