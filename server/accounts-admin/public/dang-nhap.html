@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Đăng nhập — LAVIPCO</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header><b>Đăng nhập LAVIPCO</b></header>
+<main>
+  <form id="fSso" class="card narrow" autocomplete="on" hidden>
+    <h2>Đăng nhập vào <span id="appTen"></span></h2>
+    <label>Tên đăng nhập <input name="ten" autocomplete="username" required></label>
+    <label>Mật khẩu <input name="matKhau" type="password" autocomplete="current-password" required></label>
+    <div id="doiMk" hidden>
+      <p class="muted">Mật khẩu tạm — đặt mật khẩu mới (tối thiểu 8 ký tự, có chữ và số).</p>
+      <label>Mật khẩu mới <input name="matKhauMoi" type="password" autocomplete="new-password" minlength="8"></label>
+      <label>Nhập lại <input name="lai" type="password" autocomplete="new-password"></label>
+    </div>
+    <button type="submit">Đăng nhập</button>
+    <p class="err" id="eSso"></p>
+    <p class="muted">Tài khoản do quản trị cấp tại taikhoan.lavipco.com.</p>
+  </form>
+  <div id="loi" class="card narrow" hidden><h2>Không mở được trang đăng nhập</h2><p class="err" id="eLoi"></p></div>
+</main>
+<script src="dang-nhap.js"></script>
+</body>
+</html>

@@ -18,6 +18,9 @@ gen() { [ -f "secrets/$1" ] || { openssl rand -hex 32 > "secrets/$1"; echo "  t�
 gen ls_db_password
 if [ "$MODE" != prod ]; then gen ls_auth_hmac_key; gen ls_password_pepper; fi   # chưa có khoá thật của GAS → khoá tạm (tài khoản thử)
 gen ls_sheet_sync_key                                                              # khoá job sheet-import ↔ ls-api /internal
+gen acc_token_secret                                                               # khoá gốc ký token đăng nhập chung (dẫn xuất riêng theo app)
+ACC_APPS="${ACC_APPS:-khaosat kehoach chamcong}"                                   # mỗi app 1 khoá API nội bộ (docs/accounts-tich-hop.md)
+install -d -m 700 secrets/acc_apps; for a in $ACC_APPS; do gen "acc_apps/acc_app_${a}_key"; done
 gen ls_accounts_meta_key                                                           # khoá CHỈ ĐỌC danh mục khaosat cho accounts-admin
 gen lvp_accounts_db_password                                                       # CSDL tài khoản dùng chung lvp_accounts
 APW=$(cat secrets/lvp_accounts_db_password)
@@ -114,9 +117,13 @@ svc = '''  ls-api:
       ACCOUNTS_DATABASE_URL_FILE: /run/secrets/ls_accounts_database_url
       PASSWORD_PEPPER_FILE: /run/secrets/ls_password_pepper
       ACCOUNTS_META_KEY_FILE: /run/secrets/ls_accounts_meta_key   # chỉ đọc danh mục — không giữ khoá job sheet-import
+      ACC_TOKEN_SECRET_FILE: /run/secrets/acc_token_secret
+      ACC_APP_KEYS_DIR: /run/acc-apps
+      INTERNAL_PORT: "3101"                                      # API đăng nhập nội bộ — chỉ mạng apps, Caddy KHÔNG chuyển tiếp
       LS_API_URL: http://ls-api:3000
       ALLOWED_ORIGINS: "%s"
-    secrets: [ls_accounts_database_url, ls_password_pepper, ls_accounts_meta_key]
+    secrets: [ls_accounts_database_url, ls_password_pepper, ls_accounts_meta_key, acc_token_secret]
+    volumes: ["./secrets/acc_apps:/run/acc-apps:ro"]
     tmpfs: [/tmp]
     networks: [apps]                # KHÔNG egress
     depends_on: [postgres-apps]
@@ -134,7 +141,7 @@ s = re.sub(r'  ls-api:\n(?:    .*\n|      .*\n)+', '', s)                       
 s = re.sub(r'  sheet-import:\n(?:    .*\n|      .*\n)+', '', s)
 s = re.sub(r'  accounts-admin:\n(?:    .*\n|      .*\n)+', '', s)
 s = s.replace('\nsecrets:\n', '\n' + svc + 'secrets:\n', 1)
-for name in ['ls_database_url', 'ls_auth_hmac_key', 'ls_password_pepper', 'ls_sheet_sync_key', 'ls_accounts_database_url', 'ls_accounts_meta_key']:
+for name in ['ls_database_url', 'ls_auth_hmac_key', 'ls_password_pepper', 'ls_sheet_sync_key', 'ls_accounts_database_url', 'ls_accounts_meta_key', 'acc_token_secret']:
     if name + ':' not in s.split('\nsecrets:\n', 1)[1]:
         s = s.replace('\nsecrets:\n', '\nsecrets:\n  %s: { file: ./secrets/%s }\n' % (name, name), 1)
 if 'lvp-egress' not in s:

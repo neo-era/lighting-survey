@@ -65,3 +65,12 @@ Bật lại: `bash scripts/rollback-khaosat.sh --undo`. Dòng chỉ có ở máy
 - Vai trò/nhóm (VaiTro, NhomNguoiDung) do khaosat quản lý như cũ.
 - Quản trị đầu tiên: `maivulam` (mật khẩu tạm trong `tai-khoan-quan-tri.txt`, thư mục Chuyen-app-may-chu trên Office-JD). Tài khoản thử `thu.maychu` (khaosat admin).
 - Khoá / đặt lại mật khẩu ở app quản trị có hiệu lực ngay ở khaosat (phiên cũ bị đăng xuất).
+- **taikhoan cấp tài khoản cho MỌI app** (`docs/accounts-tich-hop.md`).
+  - Thẻ **Ứng dụng**: danh mục app gồm mã, địa chỉ, trạng thái Bật/Chưa nối/Tắt, vai trò, nhóm/địa bàn, URL quay về. khaosat giữ danh mục từ ls-api. kehoach và chamcong đã đăng ký sẵn ở trạng thái **Chưa nối**.
+  - Thẻ **Người dùng**: cấp hoặc thu hồi quyền từng app; lọc theo app; Excel có cột quyền từng app; nhật ký ghi rõ app.
+- **Đăng nhập dùng chung cho app trên máy chủ:**
+  - API nội bộ `http://accounts-admin:3101/internal/auth/{login,whoami,change-password,exchange}`, chỉ trong mạng apps, Caddy không chuyển tiếp. Mỗi app một khoá `secrets/acc_apps/acc_app_<ma>_key`.
+  - Token ký riêng theo app. Khoá tài khoản hoặc bỏ quyền làm token mọi app vô hiệu.
+  - Trang đăng nhập chung `https://taikhoan.lavipco.com/dang-nhap?app=<ma>&quay_ve=<URL đã đăng ký>` cấp mã một lần (2 phút).
+  - kehoach hiện **chưa nối** (app vẫn dùng tài khoản riêng của nó). Nối là việc của phiên kehoach theo mục 6 tài liệu.
+- Người có quyền ở hơn một app chỉ sửa được mật khẩu, trạng thái hay tên ở **taikhoan**. Quản trị trong một app (vd admin khaosat) chỉ đổi được quyền ở app đó.

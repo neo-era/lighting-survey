@@ -11,7 +11,7 @@ async function api(method, url, body) {
   if (!r.ok || j.status === 'error' || j.status === 'forbidden') throw new Error(j.message || ('Lỗi ' + r.status));
   return j;
 }
-function show(id) { for (const v of ['vLogin', 'vPw', 'vMain']) $('#' + v).hidden = v !== id; $('#btnLogout').hidden = id === 'vLogin'; }
+function show(id) { for (const v of ['vLogin', 'vPw', 'vMain', 'vApps']) $('#' + v).hidden = v !== id; $('#btnLogout').hidden = id === 'vLogin'; $('#tabs').hidden = !(id === 'vMain' || id === 'vApps'); }
 async function boot() {
   try { const m = await api('GET', 'api/me'); CSRF = m.csrf; ME = m.user; $('#who').textContent = ME.ten_dang_nhap; if (ME.buoc_doi_mk) return show('vPw'); show('vMain'); loadApps().catch(() => {}); await load(); }
   catch (e) { if ($('#vPw').hidden) show('vLogin'); }
@@ -32,10 +32,62 @@ $('#fPw').addEventListener('submit', async e => {
 $('#btnLogout').onclick = async () => { try { await api('POST', 'api/logout'); } catch (e) { /* */ } CSRF = ''; show('vLogin'); };
 $('#btnMyPw').onclick = () => show('vPw');
 // danh mục app có thể chậm (ls-api bận) → tải song song với danh sách; hộp thoại người dùng chờ nó xong mới vẽ ô quyền
-function loadApps() { return (APPS_P = api('GET', 'api/apps').then(r => { APPS = r.apps; return APPS; }).catch(e => { APPS_P = null; throw e; })); }
+function loadApps() { return (APPS_P = api('GET', 'api/apps').then(r => { APPS = r.apps; fillAppFilter(); return APPS; }).catch(e => { APPS_P = null; throw e; })); }
+const ST = { bat: 'Bật', tat: 'Tắt', chua_noi: 'Chưa nối' };
+function fillAppFilter() {
+  const sel = $('#fApp'), cur = sel.value;
+  sel.innerHTML = '<option value="">Mọi ứng dụng</option>' + APPS.map(a => `<option value="${esc(a.ma)}">${esc(a.ten)} (${esc(a.ma)})</option>`).join('') + '<option value="-">— Chưa có quyền app nào —</option>';
+  sel.value = cur;
+}
+$('#fApp').onchange = () => load();
+// ── thẻ Ứng dụng ──
+$('#tabUsers').onclick = () => { $('#tabUsers').className = 'tab on'; $('#tabApps').className = 'tab ghost'; show('vMain'); };
+$('#tabApps').onclick = async () => { $('#tabApps').className = 'tab on'; $('#tabUsers').className = 'tab ghost'; show('vApps'); await loadApps(); renderApps(); };
+function renderApps() {
+  $('#appList').innerHTML = APPS.map((a, i) => `<div class="u" data-i="${i}"><b>${esc(a.ten)}</b> <span class="muted">${esc(a.ma)} · ${esc(a.dia_chi)}</span>
+    <span class="tag ${a.trang_thai === 'bat' ? '' : 'khoa'}">${esc(ST[a.trang_thai] || a.trang_thai)}</span>
+    ${a.ma === 'taikhoan' ? '' : `<span class="tag ${a.co_khoa ? '' : 'doi'}">${a.co_khoa ? 'có khoá app' : 'chưa có khoá app'}</span>`}
+    <span class="muted">${(a.meta && a.meta.roles ? a.meta.roles.length : 0)} vai trò${a.nguon_danh_muc === 'ls-api' ? ' (từ khaosat)' : ''}</span></div>`).join('');
+  for (const el of document.querySelectorAll('#appList .u')) el.onclick = () => openApp(APPS[+el.dataset.i]);
+}
+const lines = t => String(t || '').split('\n').map(s => s.trim()).filter(Boolean);
+let CURAPP = null;
+function openApp(a) {
+  CURAPP = a; const f = $('#fApp2'); f.reset(); $('#eApp').textContent = '';
+  $('#dAppTitle').textContent = a ? 'Ứng dụng: ' + a.ma : 'Thêm ứng dụng';
+  f.elements.ma.value = a ? a.ma : ''; f.elements.ma.readOnly = !!a;
+  for (const k of ['ten', 'dia_chi', 'ghi_chu']) f.elements[k].value = a ? (a[k] || '') : '';
+  f.elements.trang_thai.value = a ? a.trang_thai : 'chua_noi';
+  f.elements.vai_tro.value = a ? (a.vai_tro || []).map(r => `${r.ma} | ${r.ten}${r.quan_tri ? ' | qt' : ''}`).join('\n') : '';
+  f.elements.nhom.value = a ? (a.nhom || []).map(g => `${g.ma} | ${g.ten}`).join('\n') : '';
+  f.elements.vung.value = a ? (a.vung || []).join('\n') : '';
+  f.elements.quay_ve.value = a ? (a.quay_ve || []).join('\n') : '';
+  f.elements.dung_nhom.checked = !!(a && a.dung_nhom); f.elements.dung_vung.checked = !!(a && a.dung_vung);
+  const fixed = a && (a.nguon_danh_muc === 'ls-api' || a.ma === 'taikhoan');
+  for (const k of ['vai_tro', 'nhom', 'vung', 'dung_nhom', 'dung_vung']) f.elements[k].disabled = fixed;
+  f.elements.trang_thai.disabled = !!(a && a.ma === 'taikhoan');
+  $('#appNote').textContent = a && a.nguon_danh_muc === 'ls-api' ? 'Vai trò, nhóm, địa bàn lấy từ app khaosat (sửa trong khaosat).' : a && a.ma === 'taikhoan' ? 'App quản trị tài khoản: chỉ có vai trò quan_tri.' : '';
+  $('#dApp').showModal();
+}
+$('#btnNewApp').onclick = () => openApp(null);
+$('#btnAppClose').onclick = () => $('#dApp').close();
+$('#fApp2').addEventListener('submit', async e => {
+  e.preventDefault(); $('#eApp').textContent = '';
+  const f = e.target, b = { ten: f.elements.ten.value, dia_chi: f.elements.dia_chi.value, ghi_chu: f.elements.ghi_chu.value, quay_ve: lines(f.elements.quay_ve.value) };
+  if (!f.elements.trang_thai.disabled) b.trang_thai = f.elements.trang_thai.value;
+  if (!f.elements.vai_tro.disabled) {
+    b.vai_tro = lines(f.elements.vai_tro.value).map(l => { const [ma, ten, qt] = l.split('|').map(x => (x || '').trim()); return { ma, ten: ten || ma, quan_tri: qt === 'qt' }; });
+    b.nhom = lines(f.elements.nhom.value).map(l => { const [ma, ten] = l.split('|').map(x => (x || '').trim()); return { ma, ten: ten || ma }; });
+    b.vung = lines(f.elements.vung.value); b.dung_nhom = f.elements.dung_nhom.checked; b.dung_vung = f.elements.dung_vung.checked;
+  }
+  try {
+    if (CURAPP) await api('PUT', 'api/apps/' + encodeURIComponent(CURAPP.ma), b); else await api('POST', 'api/apps', { ma: f.elements.ma.value.trim(), ...b });
+    $('#dApp').close(); await loadApps(); renderApps();
+  } catch (er) { $('#eApp').textContent = er.message; }
+});
 let qT; $('#q').addEventListener('input', () => { clearTimeout(qT); qT = setTimeout(load, 250); });
 async function load() {
-  USERS = (await api('GET', 'api/users?q=' + encodeURIComponent($('#q').value.trim()))).users;
+  USERS = (await api('GET', 'api/users?q=' + encodeURIComponent($('#q').value.trim()) + '&app=' + encodeURIComponent($('#fApp').value))).users;
   $('#count').textContent = USERS.length + ' người dùng';
   $('#list').innerHTML = USERS.map((u, i) => `<div class="u" data-i="${i}"><b>${esc(u.ten_dang_nhap)}</b><span>${esc(u.ho_ten)}</span>
     <span class="muted">${esc(u.don_vi)}</span>${u.trang_thai === 'khoa' ? '<span class="tag khoa">Khoá</span>' : ''}${u.buoc_doi_mk ? '<span class="tag doi">Chờ đổi MK</span>' : ''}
@@ -44,15 +96,15 @@ async function load() {
 }
 $('#btnNew').onclick = () => openUser(null);
 function appBox(a, q) {
-  const m = a.meta || {}, has = !!q;
+  const m = a.meta || {}, has = !!q, st = a.trang_thai !== 'bat' ? ` <span class="tag khoa">${esc(ST[a.trang_thai] || a.trang_thai)}</span>` : '';
   if (a.ma === 'taikhoan') return `<div class="app" data-app="taikhoan"><h4><label><input type="checkbox" class="on" ${has ? 'checked' : ''}> ${esc(a.ten)}</label></h4><input type="hidden" class="vai" value="quan_tri"></div>`;
-  if (!m.roles) return `<div class="app"><h4>${esc(a.ten)}</h4><p class="err">Chưa lấy được danh mục vai trò (ls-api).</p></div>`;
+  if (!m.roles || !m.roles.length) return `<div class="app"><h4>${esc(a.ten)}${st}</h4><p class="err">${a.nguon_danh_muc === 'ls-api' ? 'Chưa lấy được danh mục vai trò (ls-api).' : 'App chưa khai báo vai trò (thẻ Ứng dụng).'}</p></div>`;
   const nhom = (q && q.nhom ? q.nhom.split(',') : []), vung = (q && q.vung ? q.vung.split(',') : []);
-  return `<div class="app" data-app="${esc(a.ma)}"><h4><label><input type="checkbox" class="on" ${has ? 'checked' : ''}> ${esc(a.ten)}</label></h4>
-    <label>Vai trò <select class="vai">${m.roles.map(r => `<option value="${esc(r.ma)}" ${q && q.vai_tro === r.ma ? 'selected' : ''}>${esc(r.ten)} (${esc(r.ma)})</option>`).join('')}</select></label>
+  return `<div class="app" data-app="${esc(a.ma)}"><h4><label><input type="checkbox" class="on" ${has ? 'checked' : ''}> ${esc(a.ten)}</label>${st}</h4>
+    <label>Vai trò <select class="vai">${m.roles.map(r => `<option value="${esc(r.ma)}" ${q && q.vai_tro === r.ma ? 'selected' : ''}>${esc(r.ten)} (${esc(r.ma)})${r.quan_tri ? ' — quản trị' : ''}</option>`).join('')}</select></label>
     ${m.groups && m.groups.length ? `<div class="muted">Nhóm</div><div class="chk">${m.groups.map(g => `<label><input type="checkbox" class="nhom" value="${esc(g.ma)}" ${nhom.includes(g.ma) ? 'checked' : ''}>${esc(g.ten)}</label>`).join('')}</div>` : ''}
-    <div class="muted">Địa bàn</div><div class="chk"><label><input type="checkbox" class="vung" value="*" ${vung.includes('*') ? 'checked' : ''}><b>Tất cả</b></label>
-    ${m.diaBan.map(d => `<label><input type="checkbox" class="vung" value="${esc(d)}" ${vung.includes(d) ? 'checked' : ''}>${esc(d)}</label>`).join('')}</div></div>`;
+    ${m.diaBan ? `<div class="muted">Địa bàn</div><div class="chk"><label><input type="checkbox" class="vung" value="*" ${vung.includes('*') ? 'checked' : ''}><b>Tất cả</b></label>
+    ${m.diaBan.map(d => `<label><input type="checkbox" class="vung" value="${esc(d)}" ${vung.includes(d) ? 'checked' : ''}>${esc(d)}</label>`).join('')}</div>` : ''}</div>`;
 }
 function readApps() {
   return [...document.querySelectorAll('#apps .app[data-app]')].map(el => ({ ung_dung: el.dataset.app, on: el.querySelector('.on').checked, vai_tro: el.querySelector('.vai').value,
@@ -107,7 +159,7 @@ $('#btnCopy').onclick = () => navigator.clipboard && navigator.clipboard.writeTe
 $('#btnPwOk').onclick = () => { $('#tmpPw').textContent = ''; $('#dPw').close(); };
 async function openLog(who) {
   const r = await api('GET', 'api/log?limit=300' + (who ? '&doiTuong=' + encodeURIComponent(who) : ''));
-  $('#logList').innerHTML = r.items.map(x => `<div>${esc(new Date(x.luc).toLocaleString('vi-VN'))} · <b>${esc(x.ai)}</b> · ${esc(x.viec)} · ${esc(x.doi_tuong)} <span class="muted">${esc(JSON.stringify(x.chi_tiet))}</span></div>`).join('') || 'Chưa có.';
+  $('#logList').innerHTML = r.items.map(x => `<div>${esc(new Date(x.luc).toLocaleString('vi-VN'))} · <b>${esc(x.ai)}</b> · ${esc(x.viec)}${x.chi_tiet && x.chi_tiet.ung_dung ? ' · <span class="tag">' + esc(x.chi_tiet.ung_dung) + '</span>' : ''} · ${esc(x.doi_tuong)} <span class="muted">${esc(JSON.stringify(x.chi_tiet))}</span></div>`).join('') || 'Chưa có.';
   $('#dLog').showModal();
 }
 $('#btnLog').onclick = () => openLog('');

@@ -30,9 +30,16 @@
       <p class="err" id="ePw"></p>
     </form>
   </section>
+  <nav id="tabs" class="bar" hidden><button id="tabUsers" class="tab on">Người dùng</button><button id="tabApps" class="tab ghost">Ứng dụng</button></nav>
+  <section id="vApps" hidden>
+    <div class="bar"><button id="btnNewApp">+ Thêm ứng dụng</button></div>
+    <p class="muted">Danh mục app dùng chung tài khoản. App ở trạng thái <b>Bật</b> mới đăng nhập được qua API nội bộ / trang đăng nhập chung.</p>
+    <div id="appList"></div>
+  </section>
   <section id="vMain" hidden>
     <div class="bar">
       <input id="q" type="search" placeholder="Tìm tên, họ tên, email, điện thoại, đơn vị…">
+      <select id="fApp" aria-label="Lọc theo ứng dụng"><option value="">Mọi ứng dụng</option></select>
       <button id="btnNew">+ Thêm người dùng</button>
       <a id="btnExport" class="btn ghost" href="api/export.xlsx">Xuất Excel</a>
       <button id="btnLog" class="ghost">Nhật ký</button>
@@ -65,6 +72,27 @@
 <dialog id="dPw"><div class="card narrow"><h2>Mật khẩu tạm</h2><p>Chỉ hiện <b>1 lần</b>. Gửi riêng cho người dùng; họ phải đổi khi đăng nhập lần đầu.</p>
   <p class="pw"><code id="tmpPw"></code> <button type="button" id="btnCopy" class="ghost">Chép</button></p>
   <div class="bar end"><button type="button" id="btnPwOk">Đã ghi lại</button></div></div></dialog>
+<dialog id="dApp">
+  <form id="fApp2" method="dialog" class="card">
+    <h2 id="dAppTitle">Ứng dụng</h2>
+    <div class="grid">
+      <label>Mã <input name="ma" pattern="[a-z][a-z0-9_]{1,30}" required></label>
+      <label>Tên <input name="ten" maxlength="120" required></label>
+      <label>Địa chỉ <input name="dia_chi" type="url" placeholder="https://app.lavipco.com"></label>
+      <label>Trạng thái <select name="trang_thai"><option value="bat">Bật</option><option value="chua_noi">Chưa nối</option><option value="tat">Tắt</option></select></label>
+      <label class="wide">Vai trò — mỗi dòng: <code>mã | tên | qt</code> (qt = vai trò quản trị của app) <textarea name="vai_tro" rows="4"></textarea></label>
+      <label><input type="checkbox" name="dung_nhom"> Dùng nhóm</label>
+      <label><input type="checkbox" name="dung_vung"> Dùng địa bàn</label>
+      <label class="wide">Nhóm — mỗi dòng: <code>mã | tên</code> <textarea name="nhom" rows="3"></textarea></label>
+      <label class="wide">Địa bàn — mỗi dòng 1 địa bàn <textarea name="vung" rows="3"></textarea></label>
+      <label class="wide">URL được quay về sau đăng nhập chung — mỗi dòng 1 tiền tố https://…/ <textarea name="quay_ve" rows="2"></textarea></label>
+      <label class="wide">Ghi chú <textarea name="ghi_chu" maxlength="500" rows="2"></textarea></label>
+    </div>
+    <p class="muted" id="appNote"></p>
+    <div class="bar end"><button type="button" class="ghost" id="btnAppClose">Đóng</button><button type="submit" id="btnAppSave">Lưu</button></div>
+    <p class="err" id="eApp"></p>
+  </form>
+</dialog>
 <dialog id="dLog"><div class="card"><h2>Nhật ký</h2><div id="logList" class="log"></div><div class="bar end"><button type="button" id="btnLogClose">Đóng</button></div></div></dialog>
 <script src="app.js"></script>
 </body>

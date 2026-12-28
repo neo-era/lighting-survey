@@ -54,3 +54,6 @@ Vai trò/nhóm/địa bàn vẫn định nghĩa ở `VaiTro`/`NhomNguoiDung`/`Di
 - Chính sách mật khẩu (≥ 8, có chữ và số) áp cho mọi mật khẩu đặt từ khaosat (tạo / đặt lại / tự đổi) — kiểm trước khi chạy GAS. Test A7.
 - App quản trị: bộ đếm chặn dò ở bảng `dang_nhap_sai` (bền qua khởi động lại, ≤ 50 000 dòng, cửa sổ 15 phút): 5 lần/tên, 100 lần/IP (văn phòng chung IP). Danh mục khaosat đọc bằng khoá chỉ đọc riêng `ls_accounts_meta_key` (header `x-meta-key`), không giữ khoá job sheet-import. Tìm kiếm thoát `%` `_`. Test B8.
 - Danh mục khaosat: chờ ls-api tối đa 25 s (ls-api tuần tự, job nhập Sheet chiếm 35–60 s); không lấy được → bản tốt gần nhất trong `danh_muc_tam`. Test B9.
+
+## Cấp tài khoản cho mọi app + đăng nhập dùng chung
+Danh mục app (`ung_dung`: địa chỉ, trạng thái bat/chua_noi/tat, vai trò, nhóm/địa bàn, URL quay về; migration 004). API nội bộ cổng 3101 và trang `/dang-nhap` ở `accounts-admin/apps-sso.js`. Thư viện mẫu `accounts/client/`. Hướng dẫn nối app: `docs/accounts-tich-hop.md`. Test `test/accounts-sso.test.js` (C1–C8).

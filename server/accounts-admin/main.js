@@ -171,33 +171,23 @@ async function createApp(opts = {}) {
     return (await fetchMeta()) || null;
   }
   app.addHook('onClose', async () => { if (metaRefreshing) await metaRefreshing.catch(() => {}); });
-  app.get('/api/apps', async () => {
-    const apps = (await pool.query('SELECT ma, ten FROM ung_dung ORDER BY ma')).rows;
-    const meta = await khaosatMeta();
-    return { status: 'ok', apps: apps.map(a => a.ma === 'khaosat' ? { ...a, meta } : a.ma === 'taikhoan' ? { ...a, meta: { roles: [{ ma: 'quan_tri', ten: 'Quản trị tài khoản' }] } } : a) };
-  });
-  async function checkQuyen(app_, b) {
-    const vai = String(b.vai_tro || '').trim().toLowerCase(), nhom = String(b.nhom || '').trim(), vung = String(b.vung || '').trim();
-    if (!(await pool.query('SELECT 1 FROM ung_dung WHERE ma=$1', [app_])).rowCount) throw new Error('Không có app ' + app_);
-    if (app_ === 'taikhoan') { if (vai !== 'quan_tri') throw new Error('App quản trị chỉ có vai trò quan_tri'); return { vai_tro: vai, nhom: '', vung: '' }; }
-    if (app_ === 'khaosat') {
-      const m = await khaosatMeta();
-      if (!m) throw new Error('Không lấy được danh mục vai trò khaosat (ls-api) — thử lại sau');
-      if (!m.roles.some(r => r.ma === vai)) throw new Error('Vai trò khaosat không có: ' + vai);
-      const ng = nhom ? nhom.split(',').map(s => s.trim()).filter(Boolean) : [];
-      for (const g of ng) if (!m.groups.some(x => x.ma === g)) throw new Error('Nhóm không có: ' + g);
-      const vb = vung ? vung.split(',').map(s => s.trim()).filter(Boolean) : [];
-      for (const v of vb) if (v !== '*' && !m.diaBan.includes(v)) throw new Error('Địa bàn không có: ' + v);
-      return { vai_tro: vai, nhom: ng.join(','), vung: vb.join(',') };
-    }
-    return { vai_tro: vai, nhom, vung };
-  }
+  // ── danh mục app + API đăng nhập nội bộ + trang đăng nhập chung (apps-sso.js) ──
+  const iapp = Fastify({ logger: false, bodyLimit: 64 * 1024 });   // cổng NỘI BỘ (mạng apps) — Caddy không chuyển tiếp
+  iapp.get('/healthz', async () => ({ ok: true }));
+  const ctx = { pool, acc, fkey, failCount, failAdd, failClear, khaosatMeta, log: acc.log, tx, origins, ipOf, keyDir: opts.appKeysDir, tokenSecret: opts.tokenSecret };
+  require('./apps-sso').setup(app, iapp, ctx);
+  const checkQuyen = (ma, b) => ctx.checkQuyen(ma, b);
+  app.internal = iapp;
+  app.addHook('onClose', async () => iapp.close());
 
   // ── người dùng ──
   app.get('/api/users', async req => {
-    const q = String((req.query || {}).q || '').trim();
-    const r = await pool.query(`SELECT ${PUBLIC_COLS} FROM nguoi_dung n WHERE $1 = '' OR n.ten_dang_nhap::text ILIKE $2 OR n.ho_ten ILIKE $2
-      OR n.email ILIKE $2 OR n.so_dien_thoai ILIKE $2 OR n.don_vi ILIKE $2 ORDER BY n.ten_dang_nhap LIMIT 1000`, [q, likeQ(q)]);
+    const q = String((req.query || {}).q || '').trim(), ma = String((req.query || {}).app || '').trim().slice(0, 40);
+    // app=<mã>: chỉ người có quyền app đó; app=-: người chưa có quyền app nào
+    const r = await pool.query(`SELECT ${PUBLIC_COLS} FROM nguoi_dung n WHERE ($1 = '' OR n.ten_dang_nhap::text ILIKE $2 OR n.ho_ten ILIKE $2
+      OR n.email ILIKE $2 OR n.so_dien_thoai ILIKE $2 OR n.don_vi ILIKE $2)
+      AND ($3 = '' OR ($3 = '-' AND NOT EXISTS (SELECT 1 FROM quyen_ung_dung q WHERE q.nguoi_dung_id=n.id))
+           OR EXISTS (SELECT 1 FROM quyen_ung_dung q WHERE q.nguoi_dung_id=n.id AND q.ung_dung=$3)) ORDER BY n.ten_dang_nhap LIMIT 1000`, [q, likeQ(q), ma]);
     const qm = await quyenOf(r.rows.map(x => x.id));
     return { status: 'ok', users: r.rows.map(x => ({ ...pub(x), quyen: qm.get(x.id) || [] })) };
   });
@@ -312,16 +302,19 @@ async function createApp(opts = {}) {
     const ExcelJS = require('exceljs');
     const r = await pool.query(`SELECT ${PUBLIC_COLS} FROM nguoi_dung n ORDER BY n.ten_dang_nhap`);
     const qm = await quyenOf(r.rows.map(x => x.id));
+    const apps = (await pool.query("SELECT ma FROM ung_dung ORDER BY (ma = 'taikhoan') DESC, ma")).rows.map(x => x.ma);
     const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet('Người dùng');
+    // mỗi app 1 cột quyền: "vai trò / nhóm … / địa bàn …"
     ws.columns = [['Tên đăng nhập', 22], ['Họ tên', 26], ['Email', 26], ['Điện thoại', 14], ['Đơn vị', 22], ['Chức vụ', 16], ['Trạng thái', 11], ['Hết hạn', 11],
-      ['Buộc đổi MK', 11], ['Quyền theo app', 50], ['Tạo lúc', 18], ['Tạo bởi', 14], ['Đăng nhập cuối', 18], ['Ghi chú', 30]].map(([header, width]) => ({ header, width }));
+      ['Buộc đổi MK', 11], ...apps.map(m => ['Quyền ' + m, 28]), ['Tạo lúc', 18], ['Tạo bởi', 14], ['Đăng nhập cuối', 18], ['Ghi chú', 30]].map(([header, width]) => ({ header, width }));
     const fmt = d => d ? new Date(d.getTime() + 7 * 3600e3).toISOString().replace('T', ' ').slice(0, 16) : '';
     for (const x of r.rows) {
-      const p = pub(x);
+      const p = pub(x), qs = qm.get(x.id) || [];
       ws.addRow([p.ten_dang_nhap, p.ho_ten, p.email, p.so_dien_thoai, p.don_vi, p.chuc_vu, p.trang_thai === 'khoa' ? 'Khoá' : 'Hoạt động', p.het_han || '', p.buoc_doi_mk ? 'Có' : '',
-        (qm.get(x.id) || []).map(q => `${q.ung_dung}: ${q.vai_tro}${q.nhom ? ' / nhóm ' + q.nhom : ''}${q.vung ? ' / ' + q.vung : ''}`).join('; '), fmt(x.tao_luc), p.tao_boi, fmt(x.dang_nhap_cuoi), p.ghi_chu]);
+        ...apps.map(m => { const q = qs.find(y => y.ung_dung === m); return q ? `${q.vai_tro}${q.nhom ? ' / nhóm ' + q.nhom : ''}${q.vung ? ' / địa bàn ' + q.vung : ''}` : ''; }),
+        fmt(x.tao_luc), p.tao_boi, fmt(x.dang_nhap_cuoi), p.ghi_chu]);
     }
-    ws.getRow(1).font = { bold: true }; ws.views = [{ state: 'frozen', ySplit: 1 }]; ws.autoFilter = { from: 'A1', to: 'N1' };
+    ws.getRow(1).font = { bold: true }; ws.views = [{ state: 'frozen', ySplit: 1 }]; ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: ws.columns.length } };
     await acc.log(pool, req.admin.ten_dang_nhap, 'xuat_excel', '', { so_dong: r.rows.length }, ipOf(req));
     const buf = await wb.xlsx.writeBuffer();
     return rep.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
@@ -331,6 +324,7 @@ async function createApp(opts = {}) {
   // ── trang tĩnh ──
   const PUB = path.join(__dirname, 'public');
   const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
+  app.get('/dang-nhap', async (req, rep) => rep.type(TYPES['.html']).send(fs.readFileSync(path.join(PUB, 'dang-nhap.html'))));
   app.get('/*', async (req, rep) => {
     let f = decodeURIComponent(req.url.split('?')[0]).replace(/^\/+/, '') || 'index.html';
     if (f.includes('..') || !/^[\w.-]+$/.test(f) || !fs.existsSync(path.join(PUB, f))) f = 'index.html';
@@ -344,6 +338,9 @@ async function createApp(opts = {}) {
 module.exports = { createApp };
 
 if (require.main === module) {
-  createApp().then(a => a.listen({ host: '0.0.0.0', port: +(process.env.PORT || 3100) })).then(a => console.log('accounts-admin chạy tại', a))
+  createApp().then(async a => {
+    console.log('accounts-admin chạy tại', await a.listen({ host: '0.0.0.0', port: +(process.env.PORT || 3100) }));
+    console.log('API đăng nhập nội bộ tại', await a.internal.listen({ host: '0.0.0.0', port: +(process.env.INTERNAL_PORT || 3101) }));
+  })
     .catch(e => { console.error(e); process.exit(1); });
 }
