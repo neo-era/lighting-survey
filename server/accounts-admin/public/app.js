@@ -11,11 +11,12 @@ async function api(method, url, body) {
   if (!r.ok || j.status === 'error' || j.status === 'forbidden') throw new Error(j.message || ('Lỗi ' + r.status));
   return j;
 }
-function show(id) { for (const v of ['vLogin', 'vPw', 'vMain', 'vApps']) $('#' + v).hidden = v !== id; $('#btnLogout').hidden = id === 'vLogin'; $('#tabs').hidden = !(id === 'vMain' || id === 'vApps'); }
+function show(id) { for (const v of ['vLogin', 'vPw', 'vMain', 'vApps']) $('#' + v).hidden = v !== id; $('#btnLogout').hidden = id === 'vLogin'; $('#tabs').hidden = !(id === 'vMain' || id === 'vApps'); if (id === 'vLogin') $('#mailWarn').hidden = true; }
 async function boot() {
-  try { const m = await api('GET', 'api/me'); CSRF = m.csrf; ME = m.user; $('#who').textContent = ME.ten_dang_nhap; if (ME.buoc_doi_mk) return show('vPw'); show('vMain'); loadApps().catch(() => {}); await load(); }
+  try { const m = await api('GET', 'api/me'); CSRF = m.csrf; ME = m.user; $('#who').textContent = ME.ten_dang_nhap; if (ME.buoc_doi_mk) return show('vPw'); show('vMain'); loadApps().catch(() => {}); mailStatus(); await load(); }
   catch (e) { if ($('#vPw').hidden) show('vLogin'); }
 }
+function mailStatus() { api('GET', 'api/mail-status').then(r => { $('#mailWarn').hidden = !!r.cau_hinh; }).catch(() => {}); }
 $('#fLogin').addEventListener('submit', async e => {
   e.preventDefault(); $('#eLogin').textContent = '';
   const f = new FormData(e.target);

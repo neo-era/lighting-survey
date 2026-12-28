@@ -84,5 +84,12 @@ Bật lại: `bash scripts/rollback-khaosat.sh --undo`. Dòng chỉ có ở máy
   - kehoach hiện **chưa nối** (app vẫn dùng tài khoản riêng của nó). Nối là việc của phiên kehoach theo mục 6 tài liệu.
 - Người có quyền ở hơn một app chỉ sửa được mật khẩu, trạng thái hay tên ở **taikhoan**. Quản trị trong một app (vd admin khaosat) chỉ đổi được quyền ở app đó.
 
+## Quên mật khẩu / khôi phục mật khẩu (taikhoan)
+- Người dùng tự lấy lại: "Quên mật khẩu?" ở trang đăng nhập → link 30 phút gửi tới email tài khoản (`/dat-lai-mk?ma=…`). Thư do **acc-mailer** gửi (mạng apps+egress, không CSDL); accounts-admin vẫn không ra Internet.
+- Bật gửi thư: điền `secrets/acc_smtp_user` (địa chỉ Gmail) + `secrets/acc_smtp_app_password` (mật khẩu ứng dụng 16 ký tự), rồi `docker compose -p lvp-apps up -d --no-deps --force-recreate acc-mailer`. Chưa điền → trang quản trị báo "Chưa cấu hình gửi mail", nhật ký ghi `quen_mk_chua_gui`.
+- Dự phòng (không email / quản trị duy nhất quên mật khẩu): trên Office-JD chạy `khoi-phuc-mat-khau.ps1` (thư mục Chuyen-app-may-chu), nhập tên đăng nhập, gõ CO → tệp `mat-khau-tam-<tên>.txt` mở bằng Notepad.
+- Lệnh gốc trên máy chủ: `docker compose -p lvp-apps exec -T accounts-admin node tools/accounts-reset.js --user <tên> --out /tmp/x` (mật khẩu chỉ vào tệp, không in; thêm `--mo-khoa` để mở khoá).
+- Đăng nhập bằng mật khẩu tạm → đổi ngay → **xoá** tệp mat-khau-tam-*.txt. Mọi lần đặt lại đều ghi nhật ký (`quen_mk`, `dat_lai_mk` — ai: "hệ thống (lệnh)").
+
 ## Việc sau (chưa làm)
 - [ ] ls-api đang dùng chuỗi kết nối toàn quyền vào `lvp_accounts` — chuyển sang role Postgres hạn chế (chỉ các bảng/lệnh ls-api cần).

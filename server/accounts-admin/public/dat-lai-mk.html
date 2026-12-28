@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Đặt lại mật khẩu — LAVIPCO</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header><b>Tài khoản LAVIPCO</b></header>
+<main>
+  <form id="fDat" class="card narrow" hidden>
+    <h2>Đặt mật khẩu mới</h2>
+    <p>Tài khoản: <b id="ten"></b></p>
+    <p class="muted">Tối thiểu 8 ký tự, có chữ và số. Đặt xong, mọi phiên đăng nhập cũ ở các app sẽ bị đăng xuất.</p>
+    <input name="username" id="uHidden" autocomplete="username" hidden>
+    <label>Mật khẩu mới <input name="matKhauMoi" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label>
+    <label>Nhập lại <input name="lai" type="password" autocomplete="new-password" required></label>
+    <button type="submit">Đặt mật khẩu</button>
+    <p class="err" id="eDat"></p>
+  </form>
+  <div id="xong" class="card narrow" hidden><h2>Đã đặt mật khẩu mới</h2><p>Quay lại app và đăng nhập bằng mật khẩu mới.</p></div>
+  <div id="loi" class="card narrow" hidden><h2>Không đặt lại được</h2><p class="err" id="eLoi"></p><p><a href="quen-mk">Yêu cầu link mới</a></p></div>
+</main>
+<script src="dat-lai-mk.js"></script>
+</body>
+</html>

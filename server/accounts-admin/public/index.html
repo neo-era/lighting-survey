@@ -17,6 +17,7 @@
       <label>Mật khẩu <input name="password" type="password" autocomplete="current-password" required></label>
       <button type="submit">Đăng nhập</button>
       <p class="err" id="eLogin"></p>
+      <p><a href="quen-mk">Quên mật khẩu?</a></p>
     </form>
   </section>
   <section id="vPw" hidden>
@@ -30,6 +31,7 @@
       <p class="err" id="ePw"></p>
     </form>
   </section>
+  <p id="mailWarn" class="warn" hidden>⚠ Chưa cấu hình gửi mail — chức năng "Quên mật khẩu?" chưa gửi được email (điền secrets acc_smtp_user, acc_smtp_app_password trên máy chủ).</p>
   <nav id="tabs" class="bar" hidden><button id="tabUsers" class="tab on">Người dùng</button><button id="tabApps" class="tab ghost">Ứng dụng</button></nav>
   <section id="vApps" hidden>
     <div class="bar"><button id="btnNewApp">+ Thêm ứng dụng</button></div>

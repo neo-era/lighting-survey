@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Quên mật khẩu — LAVIPCO</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header><b>Tài khoản LAVIPCO</b></header>
+<main>
+  <form id="fQuen" class="card narrow" autocomplete="on">
+    <h2>Quên mật khẩu</h2>
+    <p class="muted">Nhập tên đăng nhập hoặc email đã đăng ký. Hệ thống gửi đường link đặt lại mật khẩu (có hạn 30 phút) tới email của tài khoản.</p>
+    <label>Tên đăng nhập hoặc email <input name="ten" autocomplete="username" maxlength="120" required></label>
+    <button type="submit">Gửi link đặt lại</button>
+    <p class="ok" id="okQuen" hidden></p>
+    <p class="err" id="eQuen"></p>
+    <p class="muted">Tài khoản chưa khai email: nhờ quản trị đặt lại mật khẩu tại taikhoan.lavipco.com.</p>
+    <p><a id="back" href="./">← Quay lại đăng nhập</a></p>
+  </form>
+</main>
+<script src="quen-mk.js"></script>
+</body>
+</html>

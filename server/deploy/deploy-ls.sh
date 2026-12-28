@@ -23,6 +23,10 @@ ACC_APPS="${ACC_APPS:-khaosat kehoach chamcong}"                                
 install -d -m 700 secrets/acc_apps; for a in $ACC_APPS; do gen "acc_apps/acc_app_${a}_key"; done
 gen ls_accounts_meta_key                                                           # khoá CHỈ ĐỌC danh mục khaosat cho accounts-admin
 gen lvp_accounts_db_password                                                       # CSDL tài khoản dùng chung lvp_accounts
+gen acc_mailer_key                                                                 # accounts-admin ↔ acc-mailer (bộ gửi mail "Quên mật khẩu?")
+for f in acc_smtp_user acc_smtp_app_password; do                                   # Gmail gửi thư: anh Lâm tự điền (để trống = chưa gửi mail)
+  [ -f "secrets/$f" ] || { : > "secrets/$f"; echo "  tạo $f (rỗng — cần điền)"; }; chmod 600 "secrets/$f"
+done
 APW=$(cat secrets/lvp_accounts_db_password)
 echo "postgres://lvp_accounts:$APW@postgres-apps:5432/lvp_accounts" > secrets/ls_accounts_database_url; chmod 600 secrets/ls_accounts_database_url
 PW=$(cat secrets/ls_db_password)
@@ -122,7 +126,10 @@ svc = '''  ls-api:
       INTERNAL_PORT: "3101"                                      # API đăng nhập nội bộ — chỉ mạng apps, Caddy KHÔNG chuyển tiếp
       LS_API_URL: http://ls-api:3000
       ALLOWED_ORIGINS: "%s"
-    secrets: [ls_accounts_database_url, ls_password_pepper, ls_accounts_meta_key, acc_token_secret]
+      PUBLIC_URL: https://taikhoan.lavipco.com
+      MAILER_URL: http://acc-mailer:3102                         # gửi mail qua acc-mailer — accounts-admin vẫn KHÔNG ra Internet
+      ACC_MAILER_KEY_FILE: /run/secrets/acc_mailer_key
+    secrets: [ls_accounts_database_url, ls_password_pepper, ls_accounts_meta_key, acc_token_secret, acc_mailer_key]
     volumes: ["./secrets/acc_apps:/run/acc-apps:ro"]
     tmpfs: [/tmp]
     networks: [apps]                # KHÔNG egress
@@ -132,7 +139,26 @@ svc = '''  ls-api:
     read_only: true
     cap_drop: [ALL]
     healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3100/healthz"], interval: 30s }
-''' % (sha, 'on' if mode == 'prod' else 'off', sha, sha, origins)
+  acc-mailer:
+    <<: *hard
+    image: lvp/ls-api:%s
+    command: ["node", "accounts/mailer.js"]   # chỉ thư "đặt lại mật khẩu"; KHÔNG có quyền CSDL
+    environment:
+      TZ: Asia/Ho_Chi_Minh
+      PORT: "3102"
+      PUBLIC_URL: https://taikhoan.lavipco.com
+      ACC_MAILER_KEY_FILE: /run/secrets/acc_mailer_key
+      SMTP_USER_FILE: /run/secrets/acc_smtp_user
+      SMTP_APP_PASSWORD_FILE: /run/secrets/acc_smtp_app_password
+    secrets: [acc_mailer_key, acc_smtp_user, acc_smtp_app_password]
+    tmpfs: [/tmp]
+    networks: [apps, egress]        # egress: chỉ để tới smtp.gmail.com:465 (LVP-EGRESS chặn LAN/CSTM)
+    mem_limit: 128m
+    cpus: 0.25
+    read_only: true
+    cap_drop: [ALL]
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3102/healthz"], interval: 60s }
+''' % (sha, 'on' if mode == 'prod' else 'off', sha, sha, origins, sha)
 # ghim image theo digest (mục 10) — đổi digest = sửa có chủ đích
 PIN = {'caddy:2': 'caddy:2@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7',
        'postgres:16-alpine': 'postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93'}
@@ -140,8 +166,9 @@ for k, v in PIN.items(): s = re.sub(r'image: ' + re.escape(k) + r'(@sha256:[0-9a
 s = re.sub(r'  ls-api:\n(?:    .*\n|      .*\n)+', '', s)                       # thay khối cũ nếu có
 s = re.sub(r'  sheet-import:\n(?:    .*\n|      .*\n)+', '', s)
 s = re.sub(r'  accounts-admin:\n(?:    .*\n|      .*\n)+', '', s)
+s = re.sub(r'  acc-mailer:\n(?:    .*\n|      .*\n)+', '', s)
 s = s.replace('\nsecrets:\n', '\n' + svc + 'secrets:\n', 1)
-for name in ['ls_database_url', 'ls_auth_hmac_key', 'ls_password_pepper', 'ls_sheet_sync_key', 'ls_accounts_database_url', 'ls_accounts_meta_key', 'acc_token_secret']:
+for name in ['ls_database_url', 'ls_auth_hmac_key', 'ls_password_pepper', 'ls_sheet_sync_key', 'ls_accounts_database_url', 'ls_accounts_meta_key', 'acc_token_secret', 'acc_mailer_key', 'acc_smtp_user', 'acc_smtp_app_password']:
     if name + ':' not in s.split('\nsecrets:\n', 1)[1]:
         s = s.replace('\nsecrets:\n', '\nsecrets:\n  %s: { file: ./secrets/%s }\n' % (name, name), 1)
 if 'lvp-egress' not in s:
@@ -221,7 +248,7 @@ echo "== khởi động"
 # ⚠ Khu /opt/lvp-apps dùng chung (chamcong, kehoach… khai ở compose.<app>.yml riêng): KHÔNG --remove-orphans,
 #   KHÔNG "up" không chỉ định service — sẽ gỡ/khởi động lại container app khác (sự cố 28/12/2026). Xem SONG-SONG.md.
 docker compose -p lvp-apps up -d --no-recreate postgres-apps 2>&1 | grep -v -E 'Running|Pulling' || true   # CSDL dùng chung: chỉ bật nếu đang tắt, không tạo lại
-docker compose -p lvp-apps up -d --no-deps ls-api accounts-admin caddy 2>&1 | grep -v -E 'Running|Pulling' || true
+docker compose -p lvp-apps up -d --no-deps ls-api accounts-admin acc-mailer caddy 2>&1 | grep -v -E 'Running|Pulling' || true
 sleep 6
 docker compose -p lvp-apps exec -T caddy caddy reload --config /etc/caddy/Caddyfile </dev/null 2>&1 | tail -1
 docker compose -p lvp-apps ps --format '{{.Service}} {{.Status}}'

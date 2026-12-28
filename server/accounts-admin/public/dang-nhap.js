@@ -12,6 +12,7 @@ async function post(url, body) {
   let j = {}; try { j = await r.json(); } catch (e) { /* */ }
   if (!r.ok || j.status !== 'ok') { $('#eLoi').textContent = j.message || 'Lỗi ' + r.status; $('#loi').hidden = false; return; }
   $('#appTen').textContent = j.app.ten; $('#fSso').hidden = false;
+  $('#lnkQuen').href = 'quen-mk?app=' + encodeURIComponent(APP) + '&quay_ve=' + encodeURIComponent(QUAY_VE);
 })();
 $('#fSso').addEventListener('submit', async e => {
   e.preventDefault(); $('#eSso').textContent = '';

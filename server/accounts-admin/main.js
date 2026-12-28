@@ -176,6 +176,7 @@ async function createApp(opts = {}) {
   iapp.get('/healthz', async () => ({ ok: true }));
   const ctx = { pool, acc, fkey, failCount, failAdd, failClear, khaosatMeta, log: acc.log, tx, origins, ipOf, keyDir: opts.appKeysDir, tokenSecret: opts.tokenSecret };
   require('./apps-sso').setup(app, iapp, ctx);
+  require('./quen-mk').setup(app, { ...ctx, mailer: opts.mailer, mailerUrl: opts.mailerUrl, mailerKey: opts.mailerKey, publicUrl: opts.publicUrl, fetch: opts.mailerFetch });
   const checkQuyen = (ma, b) => ctx.checkQuyen(ma, b);
   app.internal = iapp;
   app.addHook('onClose', async () => iapp.close());
@@ -325,6 +326,8 @@ async function createApp(opts = {}) {
   const PUB = path.join(__dirname, 'public');
   const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
   app.get('/dang-nhap', async (req, rep) => rep.type(TYPES['.html']).send(fs.readFileSync(path.join(PUB, 'dang-nhap.html'))));
+  app.get('/quen-mk', async (req, rep) => rep.type(TYPES['.html']).send(fs.readFileSync(path.join(PUB, 'quen-mk.html'))));
+  app.get('/dat-lai-mk', async (req, rep) => rep.type(TYPES['.html']).send(fs.readFileSync(path.join(PUB, 'dat-lai-mk.html'))));
   app.get('/*', async (req, rep) => {
     let f = decodeURIComponent(req.url.split('?')[0]).replace(/^\/+/, '') || 'index.html';
     if (f.includes('..') || !/^[\w.-]+$/.test(f) || !fs.existsSync(path.join(PUB, f))) f = 'index.html';

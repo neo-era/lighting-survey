@@ -165,6 +165,22 @@ test('N. server/deploy: không --remove-orphans, không compose down, mọi "com
     });
   }
   const d = fs.readFileSync(path.join(DEP, 'deploy-ls.sh'), 'utf8');
-  assert.match(d, /up -d --no-deps ls-api accounts-admin caddy/);
+  assert.match(d, /up -d --no-deps ls-api accounts-admin acc-mailer caddy(\s|$)/);
   assert.match(d, /up -d --no-recreate postgres-apps/);
+});
+
+// Sự cố 28/12/2026: deploy-ls chạy egress-fw.sh dựng lại LVP-EGRESS → mất luật 465 mà lvp-egress-465.service (chamcong) chèn lúc khởi động.
+test('O. egress-fw.sh giữ cổng 465 khi đang mở / có egress-465.sh; không thì không mở', () => {
+  const run = (has465, env = {}) => {
+    const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'ipt-')), logf = path.join(bin, 'log');
+    fs.writeFileSync(path.join(bin, 'iptables'), `#!/bin/sh\necho "$@" >> ${logf}\ncase "$*" in "-C LVP-EGRESS -p tcp --dport 465 -j RETURN") exit ${has465 ? 0 : 1};; -C*|-D*) exit 1;; esac\nexit 0\n`, { mode: 0o755 });
+    const r = spawnSync('bash', [path.join(DEP, 'egress-fw.sh')], { env: { PATH: bin + ':' + process.env.PATH, ...env }, encoding: 'utf8' });
+    const log = fs.readFileSync(logf, 'utf8'); fs.rmSync(bin, { recursive: true, force: true });
+    return { r, opened: /-A LVP-EGRESS -p tcp --dport 465 -j RETURN/.test(log), log };
+  };
+  const scriptThere = fs.existsSync('/opt/lvp-apps/scripts/egress-465.sh');
+  const a = run(true); assert.strictEqual(a.r.status, 0, a.r.stderr); assert.ok(a.opened, 'luật 465 đang có → phải giữ');
+  const b = run(false, { EGRESS_SMTP: '1' }); assert.ok(b.opened);
+  if (!scriptThere) { const c = run(false); assert.ok(!c.opened, 'không ai mở 465 → không mở'); }
+  assert.ok(a.log.indexOf('-A LVP-EGRESS -p tcp --dport 465') < a.log.lastIndexOf('-A LVP-EGRESS -j DROP'), '465 đứng trước DROP cuối');
 });
